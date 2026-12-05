@@ -20,9 +20,11 @@ import {
   Settings,
   Shuffle,
   Sparkles,
+  TrendingUp,
   Truck,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import { useIndustry } from "../../context/IndustryContext";
 import { PageRoute, UserRole } from "../../types/industrial";
@@ -41,9 +43,11 @@ const SIDEBAR_ITEMS: Array<{
   { route: "predictive", label: "Predictive Maintenance", icon: Activity },
   { route: "production", label: "Production", icon: Factory },
   { route: "supply-chain", label: "Supply Chain", icon: Truck },
+  { route: "demand-forecast", label: "Demand Forecast", icon: TrendingUp },
   { route: "weather", label: "Weather Intelligence", icon: CloudRain },
   { route: "copilot", label: "AI Copilot", icon: Bot },
   { route: "maintenance", label: "Maintenance Planner", icon: Wrench },
+  { route: "energy-audit", label: "Energy & Shift Audit", icon: Zap },
   { route: "analytics", label: "Analytics", icon: BarChart3 },
   { route: "alerts", label: "Alerts", icon: Bell },
   { route: "settings", label: "Settings", icon: Settings },

@@ -1,10 +1,39 @@
-import React from "react";
-import { AlertTriangle, ArrowRight, Package, Truck } from "lucide-react";
+import React, { useMemo } from "react";
+import { AlertTriangle, ArrowRight, Bot, GitFork, Package, Truck } from "lucide-react";
 import { useIndustry } from "../context/IndustryContext";
 
 export const SupplyChain: React.FC = () => {
-  const { activeFacility, updateSupplyDisruption, activeIndustry } = useIndustry();
+  const { activeFacility, updateSupplyDisruption, activeIndustry, askCopilot } = useIndustry();
   const dis = activeFacility.supplyDisruption;
+
+  const vendorSplitPlan = useMemo(() => {
+    const scored = activeFacility.suppliers.map((sup) => {
+      const statusPenalty =
+        sup.shipmentStatus === "Delayed" ? 32 : sup.shipmentStatus === "At Risk" ? 16 : 0;
+      const leadPenalty = Math.min(25, (sup.leadTimeDays + dis.supplierDelayDays) * 2.2);
+      const rawWeight = Math.max(10, sup.reliabilityScore - statusPenalty - leadPenalty);
+      return { sup, rawWeight };
+    });
+    const totalWeight = scored.reduce((s, item) => s + item.rawWeight, 0) || 1;
+    let remaining = 100;
+    return scored.map((item, idx) => {
+      const sharePct =
+        idx === scored.length - 1
+          ? Math.max(0, remaining)
+          : Math.round((item.rawWeight / totalWeight) * 100);
+      remaining -= sharePct;
+      return {
+        ...item.sup,
+        recommendedSharePct: sharePct,
+        role:
+          sharePct >= 50
+            ? "Primary Safe Allocation"
+            : sharePct >= 25
+            ? "Risk-Hedged Secondary"
+            : "Buffer Backup Only",
+      };
+    });
+  }, [activeFacility.suppliers, dis.supplierDelayDays]);
 
   const networkStages = [
     {
@@ -252,6 +281,65 @@ export const SupplyChain: React.FC = () => {
               );
             })}
           </div>
+        </div>
+      </div>
+
+      {/* Multi-Vendor PO Split Recommender */}
+      <div className="rounded-xl border border-[#00E5FF]/30 bg-[#111C2D] p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <GitFork className="h-4 w-4 text-[#00E5FF]" />
+              <h2 className="font-display text-base font-semibold text-slate-100">
+                Multi-Vendor PO Split Recommender
+              </h2>
+            </div>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Risk-weighted purchase order split across vendors based on live reliability scores, lead
+              times, and active corridor delays—preventing single-supplier shutdowns.
+            </p>
+          </div>
+          <button
+            onClick={() =>
+              askCopilot(
+                `Explain our recommended PO split for ${activeFacility.name}: ${vendorSplitPlan
+                  .map((v) => `${v.name} (${v.recommendedSharePct}%, status: ${v.shipmentStatus}, reliability: ${v.reliabilityScore}%)`)
+                  .join("; ")}. Should we expedite backup stock?`
+              )
+            }
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#00E5FF] px-3.5 py-2 text-xs font-semibold text-[#070B14] hover:bg-[#33ECFF] whitespace-nowrap shrink-0"
+          >
+            <Bot className="h-3.5 w-3.5" />
+            Ask AI PO Strategy
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {vendorSplitPlan.map((v) => (
+            <div
+              key={v.id}
+              className="rounded-lg border border-slate-800 bg-[#0D1422] p-4 space-y-2 text-xs"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-100 truncate">{v.name}</span>
+                <span className="font-mono text-base font-bold text-[#00E5FF] tabular-nums shrink-0">
+                  {v.recommendedSharePct}%
+                </span>
+              </div>
+              <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                <div
+                  className={`h-full rounded-full ${
+                    v.recommendedSharePct >= 50 ? "bg-[#22C55E]" : "bg-[#F59E0B]"
+                  }`}
+                  style={{ width: `${v.recommendedSharePct}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums">
+                <span>{v.role}</span>
+                <span>Rel: {v.reliabilityScore}%</span>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>

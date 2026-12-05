@@ -11,6 +11,8 @@ export type PageRoute =
   | "predictive"
   | "production"
   | "supply-chain"
+  | "demand-forecast"
+  | "energy-audit"
   | "weather"
   | "copilot"
   | "maintenance"

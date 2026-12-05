@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Bot, Send, ShieldCheck, Sparkles, User } from "lucide-react";
+import { AlertTriangle, Bot, Mic, MicOff, Send, ShieldCheck, Sparkles, User, Volume2, VolumeX } from "lucide-react";
 import { useIndustry } from "../../context/IndustryContext";
 import { buildCopilotContextPayload } from "../../services/copilotEngine";
 
@@ -47,7 +47,93 @@ export const CopilotPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [streamingContent, setStreamingContent] = useState<string | null>(null);
+  const [voiceLang, setVoiceLang] = useState<"bn-BD" | "en-US">("bn-BD");
+  const [listening, setListening] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const toggleVoiceInput = () => {
+    if (listening) {
+      recognitionRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        maxAlternatives: number;
+        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setVoiceNotice("Voice microphone requires Chrome, Edge, or Safari with SpeechRecognition enabled.");
+      return;
+    }
+    try {
+      setVoiceNotice(null);
+      const rec = new SpeechRec();
+      rec.lang = voiceLang;
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript || "";
+        if (transcript) {
+          setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        }
+      };
+      rec.onerror = () => {
+        setListening(false);
+        setVoiceNotice("Microphone permission denied or speech not captured.");
+      };
+      rec.onend = () => setListening(false);
+      recognitionRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+      setVoiceNotice("Unable to start voice recognition in this browser.");
+    }
+  };
+
+  const toggleSpeakReply = (msgId: string, text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setVoiceNotice("Audio playback is not supported in this browser.");
+      return;
+    }
+    if (speakingMsgId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingMsgId(null);
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const cleanText = text.replace(/[*_`#]/g, "");
+    const utter = new SpeechSynthesisUtterance(cleanText);
+    const hasBangla = /[\u0980-\u09FF]/.test(cleanText);
+    utter.lang = hasBangla ? "bn-BD" : voiceLang;
+    utter.rate = 1;
+    utter.onend = () => setSpeakingMsgId(null);
+    utter.onerror = () => setSpeakingMsgId(null);
+    setSpeakingMsgId(msgId);
+    window.speechSynthesis.speak(utter);
+  };
 
   const revealStreamingResponse = async (
     fullText: string,
@@ -249,6 +335,22 @@ export const CopilotPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
                   >
                     Supply Chain
                   </button>
+                  <button
+                    onClick={() => toggleSpeakReply(msg.id, msg.content)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-1 rounded bg-[#0D1422] border border-slate-700 text-slate-200 hover:border-[#00E5FF]"
+                  >
+                    {speakingMsgId === msg.id ? (
+                      <>
+                        <VolumeX className="h-3 w-3 text-[#EF4444]" />
+                        Stop Voice
+                      </>
+                    ) : (
+                      <>
+                        <Volume2 className="h-3 w-3 text-[#00E5FF]" />
+                        Listen
+                      </>
+                    )}
+                  </button>
                 </div>
               )}
               <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-400">
@@ -295,11 +397,23 @@ export const CopilotPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
 
       {/* Advisory + Input */}
       <div className="border-t border-slate-800 p-3 space-y-2">
-        <div className="flex items-center gap-2 text-[11px] text-slate-400 px-1">
-          <ShieldCheck className="h-3.5 w-3.5 text-[#3fd8ff] shrink-0" />
-          <span>
-            Live plant telemetry synced continuously across machines, lines, suppliers, and weather.
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 px-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <ShieldCheck className="h-3.5 w-3.5 text-[#3fd8ff] shrink-0" />
+            <span className="truncate">
+              {voiceNotice || "Live plant telemetry synced continuously · Voice STT & TTS ready."}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-slate-500">Voice:</span>
+            <button
+              type="button"
+              onClick={() => setVoiceLang((l) => (l === "bn-BD" ? "en-US" : "bn-BD"))}
+              className="rounded border border-slate-700 bg-[#111C2D] px-2 py-0.5 font-mono text-[10px] text-[#00E5FF] hover:border-[#00E5FF]"
+            >
+              {voiceLang === "bn-BD" ? "Bangla (bn-BD)" : "English (en-US)"}
+            </button>
+          </div>
         </div>
         <form
           onSubmit={(e) => {
@@ -308,11 +422,28 @@ export const CopilotPanel: React.FC<{ compact?: boolean }> = ({ compact = false 
           }}
           className="flex items-center gap-2"
         >
+          <button
+            type="button"
+            onClick={toggleVoiceInput}
+            aria-label={listening ? "Stop voice input" : "Start voice input"}
+            title={listening ? "Listening..." : `Speak in ${voiceLang === "bn-BD" ? "Bangla" : "English"}`}
+            className={`inline-flex items-center justify-center rounded-lg border px-3 py-2.5 text-xs font-semibold transition-colors shrink-0 ${
+              listening
+                ? "border-[#EF4444] bg-[#EF4444]/15 text-[#EF4444]"
+                : "border-slate-700 bg-[#111C2D] text-slate-200 hover:border-[#00E5FF] hover:text-[#00E5FF]"
+            }`}
+          >
+            {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+          </button>
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask Sphere Copilot anything (English or Banglish)..."
+            placeholder={
+              listening
+                ? "Listening... speak now"
+                : "Ask Sphere Copilot anything (English, Bangla voice, or Banglish)..."
+            }
             className="flex-1 rounded-lg border border-slate-700 bg-[#070B14] px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-[#00E5FF] focus:outline-none"
           />
           <button

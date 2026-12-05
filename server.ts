@@ -6,6 +6,7 @@ import { GoogleGenAI } from "@google/genai";
 import mcpHandler from "./api/mcp.ts";
 import mcpWeatherHandler from "./api/mcp-weather.ts";
 import mcpAuditHandler from "./api/mcp-audit.ts";
+import telemetryIngestHandler from "./api/telemetry/ingest.ts";
 
 dotenv.config();
 
@@ -439,6 +440,10 @@ app.all("/api/mcp-weather", (req, res) => {
 
 app.all("/api/mcp-audit", (req, res) => {
   void mcpAuditHandler(req as never, res as never);
+});
+
+app.all("/api/telemetry/ingest", (req, res) => {
+  void telemetryIngestHandler(req as never, res as never);
 });
 
 async function startServer() {

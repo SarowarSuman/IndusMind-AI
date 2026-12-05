@@ -5,7 +5,9 @@ import { Alerts } from "./pages/Alerts";
 import { Analytics } from "./pages/Analytics";
 import { Copilot } from "./pages/Copilot";
 import { Dashboard } from "./pages/Dashboard";
+import { DemandForecast } from "./pages/DemandForecast";
 import { DigitalTwin } from "./pages/DigitalTwin";
+import { EnergyAudit } from "./pages/EnergyAudit";
 import { Home } from "./pages/Home";
 import { Industries } from "./pages/Industries";
 import { Machines } from "./pages/Machines";
@@ -72,6 +74,12 @@ const RouteView: React.FC = () => {
           <SupplyChain />
         </AppShell>
       );
+    case "demand-forecast":
+      return (
+        <AppShell>
+          <DemandForecast />
+        </AppShell>
+      );
     case "weather":
       return (
         <AppShell>
@@ -88,6 +96,12 @@ const RouteView: React.FC = () => {
       return (
         <AppShell>
           <MaintenancePlanner />
+        </AppShell>
+      );
+    case "energy-audit":
+      return (
+        <AppShell>
+          <EnergyAudit />
         </AppShell>
       );
     case "alerts":

@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Activity, Plus, Search, Wrench } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { Activity, Download, Plus, Search, Upload, Webhook, Wrench } from "lucide-react";
 import { useIndustry } from "../context/IndustryContext";
 import { MachineAsset, MachineVisualKind } from "../types/industrial";
 
@@ -11,12 +11,16 @@ export const Machines: React.FC = () => {
     setSelectedMachineId,
     selectedMachine,
     addCustomMachine,
+    updateMachineSensors,
     navigate,
   } = useIndustry();
 
+  const telemetryCsvRef = useRef<HTMLInputElement | null>(null);
   const [search, setSearch] = useState("");
   const [riskFilter, setRiskFilter] = useState<string>("All");
   const [showAddForm, setShowAddForm] = useState(false);
+  const [showWebhookPanel, setShowWebhookPanel] = useState(false);
+  const [importStatus, setImportStatus] = useState<string | null>(null);
 
   const [newName, setNewName] = useState("");
   const [newId, setNewId] = useState("");
@@ -56,6 +60,82 @@ export const Machines: React.FC = () => {
     setShowAddForm(false);
   };
 
+  const handleTelemetryCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || "");
+      const lines = text
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0);
+      let updated = 0;
+      let created = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const cols = lines[i].split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+        if (i === 0 && isNaN(Number(cols[1]))) continue;
+        const machineId = cols[0];
+        const temperature = Number(cols[1]);
+        const vibration = Number(cols[2]);
+        const powerKw = Number(cols[3]);
+        const rpm = Number(cols[4]);
+        if (!machineId || Number.isNaN(temperature) || Number.isNaN(vibration)) continue;
+
+        const existing = activeFacility.machines.find(
+          (m) => m.id.toLowerCase() === machineId.toLowerCase()
+        );
+        if (existing) {
+          updateMachineSensors(existing.id, {
+            temperature,
+            vibration,
+            ...(Number.isFinite(powerKw) && powerKw > 0 ? { powerKw } : {}),
+            ...(Number.isFinite(rpm) && rpm > 0 ? { rpm } : {}),
+          });
+          updated++;
+        } else {
+          addCustomMachine({
+            name: `Imported Asset ${machineId}`,
+            id: machineId,
+            category: activeIndustry.machineCategories[0] || "Drive Motors",
+            visualKind: "motor",
+            zone: "Production Floor",
+            tempNominal: temperature,
+            vibrationNominal: vibration,
+            powerNominal: Number.isFinite(powerKw) && powerKw > 0 ? powerKw : 24,
+            rpmNominal: Number.isFinite(rpm) && rpm > 0 ? rpm : 1450,
+          });
+          created++;
+        }
+      }
+      if (updated + created === 0) {
+        setImportStatus("No valid sensor rows found. Expected CSV: machine_id,temperature_c,vibration_mms,power_kw,rpm");
+      } else {
+        setImportStatus(`Imported ${updated + created} sensor rows from ${file.name} (${updated} updated, ${created} created).`);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const downloadSampleTelemetryCsv = () => {
+    const header = "machine_id,temperature_c,vibration_mms,power_kw,rpm";
+    const rows = activeFacility.machines.map(
+      (m, idx) =>
+        `${m.id},${(m.temperature + (idx === 0 ? 11 : 0)).toFixed(1)},${(
+          m.vibration + (idx === 0 ? 1.8 : 0)
+        ).toFixed(2)},${m.powerKw.toFixed(1)},${Math.round(m.rpm)}`
+    );
+    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeFacility.id}-sensor-telemetry.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -67,14 +147,67 @@ export const Machines: React.FC = () => {
             {activeFacility.name} · {activeFacility.machines.length} configured industrial assets
           </p>
         </div>
-        <button
-          onClick={() => setShowAddForm((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#00E5FF] px-4 py-2 text-xs font-semibold text-[#070B14] hover:bg-[#33ECFF]"
-        >
-          <Plus className="h-4 w-4" />
-          Add Custom Machine
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={telemetryCsvRef}
+            type="file"
+            accept=".csv,text/csv"
+            onChange={handleTelemetryCsv}
+            className="hidden"
+          />
+          <button
+            onClick={() => telemetryCsvRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#00E5FF]/40 bg-[#00E5FF]/10 px-3 py-2 text-xs font-semibold text-[#00E5FF] hover:bg-[#00E5FF]/20"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Import Sensor CSV
+          </button>
+          <button
+            onClick={downloadSampleTelemetryCsv}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#111C2D] px-3 py-2 text-xs text-slate-200 hover:border-slate-500"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Sample CSV
+          </button>
+          <button
+            onClick={() => setShowWebhookPanel((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#111C2D] px-3 py-2 text-xs text-slate-200 hover:border-slate-500"
+          >
+            <Webhook className="h-3.5 w-3.5 text-[#22C55E]" />
+            IoT Webhook
+          </button>
+          <button
+            onClick={() => setShowAddForm((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#00E5FF] px-4 py-2 text-xs font-semibold text-[#070B14] hover:bg-[#33ECFF]"
+          >
+            <Plus className="h-4 w-4" />
+            Add Custom Machine
+          </button>
+        </div>
       </div>
+
+      {importStatus && (
+        <div className="rounded-xl border border-[#00E5FF]/30 bg-[#0D1422] px-4 py-3 text-xs text-[#00E5FF]">
+          {importStatus}
+        </div>
+      )}
+
+      {showWebhookPanel && (
+        <div className="rounded-xl border border-slate-800 bg-[#111C2D] p-5 space-y-2 text-xs">
+          <div className="font-semibold text-slate-100">
+            Live Read-Only IoT / PLC Telemetry Webhook (POST /api/telemetry/ingest)
+          </div>
+          <p className="text-slate-400">
+            External edge gateways (OPC UA, MQTT bridge, Node-RED, or Python) can push live sensor
+            packets here for instant ML risk scoring—with zero PLC write-back:
+          </p>
+          <pre className="rounded-lg border border-slate-800 bg-[#0D1422] p-3 font-mono text-[11px] text-slate-200 overflow-x-auto">
+{`POST /api/telemetry/ingest
+Content-Type: application/json
+{ "machineId": "${selectedMachine.id}", "temperatureC": ${selectedMachine.temperature.toFixed(1)}, "vibrationMmS": ${selectedMachine.vibration.toFixed(2)}, "powerKw": ${selectedMachine.powerKw.toFixed(1)}, "rpm": ${Math.round(selectedMachine.rpm)} }`}
+          </pre>
+        </div>
+      )}
 
       {showAddForm && (
         <form
