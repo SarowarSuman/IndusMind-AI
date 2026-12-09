@@ -26,6 +26,8 @@ import {
   Wrench,
   X,
   Zap,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import { useIndustry } from "../../context/IndustryContext";
 import { PageRoute, UserRole } from "../../types/industrial";
@@ -79,6 +81,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     guidedStep,
     startGuidedDemo,
     logout,
+    isOnline,
+    offlineQueue,
+    toggleSimulatedOffline,
   } = useIndustry();
 
   const [collapsed, setCollapsed] = useState(false);
@@ -342,6 +347,30 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               >
                 <Shuffle className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Test Anomaly</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleSimulatedOffline}
+                title={
+                  isOnline
+                    ? "Click to test internet cut (Local Memory buffering mode)"
+                    : "Click to restore internet & transfer buffered Local Memory records"
+                }
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                  isOnline
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+                    : "border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                }`}
+              >
+                {isOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
+                <span>
+                  {isOnline
+                    ? offlineQueue.length > 0
+                      ? `Syncing (${offlineQueue.length})`
+                      : "Net Online"
+                    : `Local Mem (${offlineQueue.length})`}
+                </span>
               </button>
 
               <button

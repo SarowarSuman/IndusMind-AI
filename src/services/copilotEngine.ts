@@ -239,6 +239,61 @@ ${
 Recommended Action: Rebalance priority batches onto highest-efficiency lines and clear ${topMachine.id} maintenance ticket.`;
   }
 
+  // Bangladesh Load-Shedding, Current & Generator Fuel (Jalani) Optimization
+  if (
+    q.includes("loadshedding") ||
+    q.includes("load shedding") ||
+    q.includes("current") ||
+    q.includes("electricity") ||
+    q.includes("power") ||
+    q.includes("generator") ||
+    q.includes("genarator") ||
+    q.includes("jalani") ||
+    q.includes("diesel") ||
+    q.includes("fuel")
+  ) {
+    const totalLoadKw = factory.machines
+      .filter((m) => m.status !== "Safety Halted")
+      .reduce((s, m) => s + m.powerKw, 0);
+    const deferrable = factory.machines.filter(
+      (m) =>
+        m.status !== "Safety Halted" &&
+        (m.zone === "Packaging & Logistics" || m.visualKind === "conveyor" || m.status === "Critical")
+    );
+    const essentialKw = Math.max(
+      10,
+      totalLoadKw - deferrable.reduce((s, m) => s + m.powerKw, 0)
+    );
+    const allLph = Number((3.2 + totalLoadKw * 0.275).toFixed(1));
+    const essLph = Number((3.2 + essentialKw * 0.275).toFixed(1));
+    const hrs100All = Number((100 / Math.max(1, allLph)).toFixed(1));
+    const hrs100Ess = Number((100 / Math.max(1, essLph)).toFixed(1));
+
+    return `Bangladesh Grid & Generator Fuel ("Jalani") Intelligence (${factory.location}):
+
+- Load-Shedding Signals Monitored: Utility feeder zone (REB/DESCO/DPDC/BPDB), PGCB national MW deficit, Open-Meteo ambient heat (${weather.liveData?.current.temperatureC ?? 32}°C), storm/rain trips, and peak grid window (17:00–23:00).
+- All Machines ON: ${totalLoadKw.toFixed(1)} kW (~${allLph} L/hr) -> 100 L diesel lasts only ${hrs100All} hrs.
+- Smart Fuel-Saver Mode (Essential Only): ${essentialKw.toFixed(1)} kW (~${essLph} L/hr) -> 100 L diesel stretches to ${hrs100Ess} hrs (+${(hrs100Ess - hrs100All).toFixed(1)} hrs extra runtime)!
+- Turn OFF During Outage to Save Jalani: ${deferrable.map((m) => m.id).join(", ") || "Auxiliary idle conveyors/high-friction loads"}. Keep core Production Floor lines ON so orders do not halt.
+- Open "Energy & Shift Audit" to enter your exact Diesel stock (Liters) and check grid return time.`;
+  }
+
+  // Offline Local Memory & Store-and-Forward Buffer
+  if (
+    q.includes("offline") ||
+    q.includes("internet") ||
+    q.includes("net") ||
+    q.includes("local memory") ||
+    q.includes("buffer") ||
+    q.includes("sync")
+  ) {
+    return `Offline Edge Resilience & Local Memory Store-and-Forward:
+
+- No-Internet Protection: If factory internet drops, all live sensor telemetry, <40ms safety auto-cutoff interlocks, and event logs continue running locally and automatically store into Local Memory (ring buffer up to 250 records).
+- Automatic Cloud Sync: As soon as internet connectivity returns, buffered telemetry records transfer automatically from Local Memory to the cloud ingest endpoint in chronological batches with zero data loss.
+- Test anytime from the top header Net toggle or Settings -> Offline Local Memory Monitor.`;
+  }
+
   // Weather
   if (q.includes("weather") || q.includes("rain") || q.includes("flood") || q.includes("bristi") || q.includes("storm")) {
     const loc = weather.liveData?.location || factory.location;

@@ -3,6 +3,25 @@ import { INDUSTRY_PRESETS } from "../data/industries";
 import { buildFactoryFromIndustry, createInitialMultiFacilities } from "../data/demoFactories";
 import { evaluateMachinePrediction } from "../services/predictionEngine";
 import {
+  appendSyncLog,
+  appendToLocalMemory,
+  BufferedTelemetryRecord,
+  clearLocalMemoryQueue,
+  flushTelemetryBatchToCloud,
+  readLocalMemoryQueue,
+  readSyncLog,
+  SyncTransferEvent,
+  writeLocalMemoryQueue,
+} from "../services/offlineSyncEngine";
+import {
+  calculateGeneratorFuelPlan,
+  detectZoneFromLocation,
+  GeneratorFuelForecast,
+  GridLoadSheddingForecast,
+  GridPredictionInputs,
+  predictBangladeshGridOutage,
+} from "../services/gridFuelEngine";
+import {
   FactoryEnvironment,
   IndustrialAlert,
   IndustryPreset,
@@ -162,6 +181,24 @@ interface IndustryContextValue {
   recordSecurityEvent: (action: string, protection: string) => void;
   triggerMachineSafetyTrip: (machineId: string, reason: SafetyHazardReason) => void;
   manualResetMachineSafety: (machineId: string) => void;
+  // Offline Local Memory & Auto-Sync
+  isBrowserOnline: boolean;
+  simulatedOffline: boolean;
+  isOnline: boolean;
+  toggleSimulatedOffline: () => void;
+  offlineQueue: BufferedTelemetryRecord[];
+  syncLog: SyncTransferEvent[];
+  lastSyncedAt: string | null;
+  isSyncing: boolean;
+  flushOfflineBuffer: (mode?: "auto_reconnect" | "manual_flush") => Promise<void>;
+  clearOfflineBuffer: () => void;
+  // Bangladesh Grid Load-Shedding & Generator Fuel (Jalani) Planner
+  gridFuelInputs: GridPredictionInputs;
+  updateGridFuelInputs: (updates: Partial<GridPredictionInputs>) => void;
+  toggleMachineFuelOverride: (machineId: string) => void;
+  clearMachineFuelOverrides: () => void;
+  gridForecast: GridLoadSheddingForecast;
+  generatorFuelPlan: GeneratorFuelForecast;
 }
 
 const IndustryContext = createContext<IndustryContextValue | null>(null);
@@ -247,6 +284,27 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [guidedStep, setGuidedStep] = useState<number | null>(null);
   const [privacyMasking, setPrivacyMasking] = useState<boolean>(false);
   const [exportWatermark, setExportWatermark] = useState<boolean>(true);
+  const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+  const [simulatedOffline, setSimulatedOffline] = useState<boolean>(false);
+  const isOnline = isBrowserOnline && !simulatedOffline;
+  const [offlineQueue, setOfflineQueue] = useState<BufferedTelemetryRecord[]>(readLocalMemoryQueue);
+  const [syncLog, setSyncLog] = useState<SyncTransferEvent[]>(readSyncLog);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [gridFuelInputs, setGridFuelInputs] = useState<GridPredictionInputs>({
+    zoneId: "REB_PBS_GAZIPUR",
+    pgcbNationalDeficitMw: 1320,
+    gasSupplyConstraint: true,
+    feederType: "standard_11kv",
+    simulatedGridOutage: false,
+    plannedWorkHoursToday: 16,
+    availableFuelLiters: 100,
+    dieselPriceBdtPerLiter: 109,
+    generatorCapacityKw: 220,
+    manualMachineModeOverrides: {},
+  });
   const [securityAuditLog, setSecurityAuditLog] = useState<
     Array<{ id: string; timestamp: string; actor: string; action: string; protection: string }>
   >([
@@ -385,6 +443,11 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (found && found.machines.length > 0) {
         const m03 = found.machines.find((m) => m.id === "M-03") || found.machines[0];
         setSelectedMachineId(m03.id);
+        setGridFuelInputs((prev) => ({
+          ...prev,
+          zoneId: detectZoneFromLocation(found.location),
+          manualMachineModeOverrides: {},
+        }));
         recordSecurityEvent(`Switched tenant context to ${found.name}`, "Tenant RBAC Verified");
       }
     },
@@ -406,6 +469,11 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
       const m03 = newFac.machines.find((m) => m.id === "M-03") || newFac.machines[0];
       setSelectedMachineId(m03.id);
+      setGridFuelInputs((prev) => ({
+        ...prev,
+        zoneId: detectZoneFromLocation(newFac.location),
+        manualMachineModeOverrides: {},
+      }));
       recordSecurityEvent(`Loaded encrypted ${preset.name} twin`, "AES-256 Sandbox");
     },
     [activeFacilityId, industries, recordSecurityEvent]
@@ -972,8 +1040,164 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const selectedMachineIdRef = useRef(selectedMachineId);
   selectedMachineIdRef.current = selectedMachineId;
 
+  const isOnlineRef = useRef(isOnline);
+  isOnlineRef.current = isOnline;
+  const offlineQueueRef = useRef(offlineQueue);
+  offlineQueueRef.current = offlineQueue;
+
+  const enqueueOrStreamTelemetry = useCallback(
+    (
+      fac: FactoryEnvironment,
+      m: MachineAsset,
+      eventType: BufferedTelemetryRecord["eventType"]
+    ) => {
+      const rec: BufferedTelemetryRecord = {
+        id: `buf-${m.id}-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        queuedAt: new Date().toISOString(),
+        facilityId: fac.id,
+        facilityName: fac.name,
+        machineId: m.id,
+        machineName: m.name,
+        eventType,
+        temperatureC: Number(m.temperature.toFixed(1)),
+        vibrationMmS: Number(m.vibration.toFixed(2)),
+        powerKw: Number(m.powerKw.toFixed(1)),
+        rpm: Math.round(m.rpm),
+        healthScore: m.prediction.healthScore,
+        status: m.status,
+      };
+
+      if (!isOnlineRef.current) {
+        const nextQ = appendToLocalMemory(rec);
+        setOfflineQueue(nextQ);
+        return;
+      }
+
+      if (eventType !== "telemetry_tick") {
+        void flushTelemetryBatchToCloud([rec]).then((res) => {
+          if (res.ok) {
+            setLastSyncedAt(new Date().toISOString());
+          } else {
+            const nextQ = appendToLocalMemory(rec);
+            setOfflineQueue(nextQ);
+            setSyncLog(
+              appendSyncLog({
+                id: `sync-${Date.now()}`,
+                timestamp: new Date().toISOString(),
+                count: 1,
+                mode: "live_stream",
+                status: "fallback_buffered",
+                summary: `Network unreachable — buffered ${m.id} (${eventType}) to Local Memory.`,
+              })
+            );
+          }
+        });
+      }
+    },
+    []
+  );
+
+  const flushOfflineBuffer = useCallback(
+    async (mode: "auto_reconnect" | "manual_flush" = "manual_flush") => {
+      if (!isOnlineRef.current || isSyncing) return;
+      const pending = readLocalMemoryQueue();
+      if (pending.length === 0) {
+        setOfflineQueue([]);
+        return;
+      }
+      setIsSyncing(true);
+      let remaining = [...pending];
+      let totalTransferred = 0;
+
+      while (remaining.length > 0 && isOnlineRef.current) {
+        const batch = remaining.slice(0, 50);
+        const res = await flushTelemetryBatchToCloud(batch);
+        if (!res.ok) {
+          setSyncLog(
+            appendSyncLog({
+              id: `sync-fail-${Date.now()}`,
+              timestamp: new Date().toISOString(),
+              count: remaining.length,
+              mode,
+              status: "fallback_buffered",
+              summary: `Cloud transfer paused (${res.error || "offline"}); ${remaining.length} records safe in Local Memory.`,
+            })
+          );
+          setIsSyncing(false);
+          return;
+        }
+        totalTransferred += batch.length;
+        remaining = remaining.slice(batch.length);
+      }
+
+      writeLocalMemoryQueue(remaining);
+      setOfflineQueue(remaining);
+      if (totalTransferred > 0) {
+        const nowIso = new Date().toISOString();
+        setLastSyncedAt(nowIso);
+        const summary = `Transferred ${totalTransferred} buffered packets from Local Memory to Cloud (${mode === "auto_reconnect" ? "Auto-Reconnect" : "Manual Sync"}).`;
+        setSyncLog(
+          appendSyncLog({
+            id: `sync-ok-${Date.now()}`,
+            timestamp: nowIso,
+            count: totalTransferred,
+            mode,
+            status: "synced",
+            summary,
+          })
+        );
+        setLastStreamNotice(`LOCAL MEMORY SYNCED · ${totalTransferred} offline packets transferred to Cloud.`);
+        recordSecurityEvent(summary, "Local Memory Sync");
+      }
+      setIsSyncing(false);
+    },
+    [isSyncing, recordSecurityEvent]
+  );
+
+  const clearOfflineBuffer = useCallback(() => {
+    clearLocalMemoryQueue();
+    setOfflineQueue([]);
+  }, []);
+
+  const toggleSimulatedOffline = useCallback(() => {
+    setSimulatedOffline((prev) => {
+      const next = !prev;
+      setLastStreamNotice(
+        next
+          ? "INTERNET DISCONNECTED (TEST MODE) · Storing all sensor telemetry & safety logs into Local Memory."
+          : "INTERNET RESTORED · Checking Local Memory buffer for queued telemetry..."
+      );
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const handleOnline = () => setIsBrowserOnline(true);
+    const handleOffline = () => {
+      setIsBrowserOnline(false);
+      setLastStreamNotice(
+        "Internet connection lost · Switched to Local Memory store-and-forward mode."
+      );
+    };
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
+
+  const wasOnlineRef = useRef(isOnline);
+  useEffect(() => {
+    if (!wasOnlineRef.current && isOnline && readLocalMemoryQueue().length > 0) {
+      void flushOfflineBuffer("auto_reconnect");
+    }
+    wasOnlineRef.current = isOnline;
+  }, [isOnline, flushOfflineBuffer]);
+
   // Continuous live simulation tick when enabled (fires immediately + every 1.5s)
   const simTickRef = useRef<number | null>(null);
+  const simTickCountRef = useRef(0);
   useEffect(() => {
     if (!isSimulating) {
       if (simTickRef.current) window.clearInterval(simTickRef.current);
@@ -981,6 +1205,7 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     const runStreamTick = () => {
+      simTickCountRef.current += 1;
       updateActiveFacility((fac) => {
         const updatedMachines = fac.machines.map((m) => {
           if (m.safetyInterlock?.tripped) return m;
@@ -1022,9 +1247,34 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           updatedMachines.find((m) => m.id === selectedMachineIdRef.current) || updatedMachines[0];
         if (focusM) {
           queueMicrotask(() => {
+            if (!isOnlineRef.current) {
+              enqueueOrStreamTelemetry(fac, focusM, "telemetry_tick");
+            } else if (simTickCountRef.current % 4 === 0) {
+              void flushTelemetryBatchToCloud([
+                {
+                  id: `live-${focusM.id}-${Date.now()}`,
+                  queuedAt: new Date().toISOString(),
+                  facilityId: fac.id,
+                  facilityName: fac.name,
+                  machineId: focusM.id,
+                  machineName: focusM.name,
+                  eventType: "telemetry_tick",
+                  temperatureC: focusM.temperature,
+                  vibrationMmS: focusM.vibration,
+                  powerKw: focusM.powerKw,
+                  rpm: focusM.rpm,
+                  healthScore: focusM.prediction.healthScore,
+                  status: focusM.status,
+                },
+              ]).then((res) => {
+                if (res.ok) setLastSyncedAt(new Date().toISOString());
+              });
+            }
             setLastStreamNotice(
               focusM.safetyInterlock?.tripped
                 ? `SAFETY INTERLOCK LOCKED · ${focusM.id} (${focusM.safetyInterlock.reason}) · 0 RPM · Awaiting Physical Clearance & Manual Switch ON`
+                : !isOnlineRef.current
+                ? `OFFLINE LOCAL MEMORY MODE · Saving ${focusM.id} telemetry (${focusM.temperature.toFixed(1)}°C, ${focusM.vibration.toFixed(2)} mm/s) locally until net returns`
                 : `Live stream active (1.5s cycle) · ${focusM.id}: ${focusM.temperature.toFixed(1)}°C · ${focusM.vibration.toFixed(2)} mm/s · Health ${focusM.prediction.healthScore}%`
             );
           });
@@ -1039,7 +1289,7 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return () => {
       if (simTickRef.current) window.clearInterval(simTickRef.current);
     };
-  }, [isSimulating, updateActiveFacility]);
+  }, [enqueueOrStreamTelemetry, isSimulating, updateActiveFacility]);
 
   const askCopilot = useCallback(
     (prompt: string, openFullPage = false) => {
@@ -1208,6 +1458,10 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ...fac.activityLog,
           ].slice(0, 30),
         };
+        const haltedMachine = updatedMachines.find((m) => m.id === machineId);
+        if (haltedMachine) {
+          queueMicrotask(() => enqueueOrStreamTelemetry(nextFac, haltedMachine, "safety_trip"));
+        }
         return { ...nextFac, lines: recomputeLines(nextFac) };
       });
 
@@ -1220,7 +1474,7 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         "Auto-Restart Blocked"
       );
     },
-    [recordSecurityEvent, updateActiveFacility]
+    [enqueueOrStreamTelemetry, recordSecurityEvent, updateActiveFacility]
   );
 
   const manualResetMachineSafety = useCallback(
@@ -1286,6 +1540,10 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ...fac.activityLog,
           ].slice(0, 30),
         };
+        const resetMachine = updatedMachines.find((m) => m.id === machineId);
+        if (resetMachine) {
+          queueMicrotask(() => enqueueOrStreamTelemetry(nextFac, resetMachine, "manual_reset"));
+        }
         return { ...nextFac, lines: recomputeLines(nextFac) };
       });
 
@@ -1297,7 +1555,7 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         "SIL-3 Manual Reset"
       );
     },
-    [recordSecurityEvent, updateActiveFacility, userName, userRole]
+    [enqueueOrStreamTelemetry, recordSecurityEvent, updateActiveFacility, userName, userRole]
   );
 
   const login = useCallback(
@@ -1343,6 +1601,41 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     recordSecurityEvent(`Operator ${userName} signed out`, "Session Closed");
   }, [recordSecurityEvent, userName]);
+
+  const updateGridFuelInputs = useCallback((updates: Partial<GridPredictionInputs>) => {
+    setGridFuelInputs((prev) => ({ ...prev, ...updates }));
+  }, []);
+
+  const toggleMachineFuelOverride = useCallback(
+    (machineId: string) => {
+      setGridFuelInputs((prev) => {
+        const currentOverride = prev.manualMachineModeOverrides[machineId];
+        const nextMode: "keep" | "shed" = currentOverride === "keep" ? "shed" : "keep";
+        return {
+          ...prev,
+          manualMachineModeOverrides: {
+            ...prev.manualMachineModeOverrides,
+            [machineId]: nextMode,
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const clearMachineFuelOverrides = useCallback(() => {
+    setGridFuelInputs((prev) => ({ ...prev, manualMachineModeOverrides: {} }));
+  }, []);
+
+  const gridForecast = useMemo(
+    () => predictBangladeshGridOutage(gridFuelInputs, weather),
+    [gridFuelInputs, weather]
+  );
+
+  const generatorFuelPlan = useMemo(
+    () => calculateGeneratorFuelPlan(activeFacility, gridFuelInputs, gridForecast),
+    [activeFacility, gridFuelInputs, gridForecast]
+  );
 
   const value: IndustryContextValue = {
     isAuthenticated,
@@ -1400,6 +1693,22 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     recordSecurityEvent,
     triggerMachineSafetyTrip,
     manualResetMachineSafety,
+    isBrowserOnline,
+    simulatedOffline,
+    isOnline,
+    toggleSimulatedOffline,
+    offlineQueue,
+    syncLog,
+    lastSyncedAt,
+    isSyncing,
+    flushOfflineBuffer,
+    clearOfflineBuffer,
+    gridFuelInputs,
+    updateGridFuelInputs,
+    toggleMachineFuelOverride,
+    clearMachineFuelOverrides,
+    gridForecast,
+    generatorFuelPlan,
   };
 
   return <IndustryContext.Provider value={value}>{children}</IndustryContext.Provider>;

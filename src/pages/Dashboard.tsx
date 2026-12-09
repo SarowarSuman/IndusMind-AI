@@ -9,8 +9,11 @@ import {
   Cpu,
   Eye,
   Factory,
+  Fuel,
   ShieldCheck,
   TrendingUp,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
 import {
   Area,
@@ -37,6 +40,10 @@ export const Dashboard: React.FC = () => {
     setSelectedMachineId,
     askCopilot,
     createMaintenanceTask,
+    gridForecast,
+    generatorFuelPlan,
+    isOnline,
+    offlineQueue,
   } = useIndustry();
 
   const machines = activeFacility.machines;
@@ -191,6 +198,55 @@ export const Dashboard: React.FC = () => {
         >
           Safety Interlock &amp; Machines &rarr;
         </button>
+      </div>
+
+      {/* BD Grid Load-Shedding, Generator Jalani & Offline Local Memory Readiness */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-slate-800 bg-[#111C2D] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs">
+          <div className="flex items-start sm:items-center gap-2.5">
+            <Fuel className="h-4 w-4 text-[#F59E0B] shrink-0 mt-0.5 sm:mt-0" />
+            <div>
+              <div className="font-semibold text-slate-100 font-mono tabular-nums">
+                BD Grid Outage Risk: {gridForecast.outageProbabilityPct}% ({gridForecast.riskLevel}) · {generatorFuelPlan.availableFuelLiters}L Diesel
+              </div>
+              <div className="text-slate-400 mt-0.5 font-mono tabular-nums">
+                Smart Mode: {generatorFuelPlan.essentialRuntimeHoursWithStock} hrs runtime ({generatorFuelPlan.essentialWorkCompletionPct}% work) · {gridForecast.nextOutageWindow}
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={() => navigate("energy-audit")}
+            className="text-xs font-semibold text-[#00E5FF] hover:underline whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            Generator Fuel Plan &rarr;
+          </button>
+        </div>
+
+        <div className="rounded-xl border border-slate-800 bg-[#111C2D] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs">
+          <div className="flex items-start sm:items-center gap-2.5">
+            {isOnline ? (
+              <Wifi className="h-4 w-4 text-[#22C55E] shrink-0 mt-0.5 sm:mt-0" />
+            ) : (
+              <WifiOff className="h-4 w-4 text-[#F59E0B] shrink-0 mt-0.5 sm:mt-0" />
+            )}
+            <div>
+              <div className="font-semibold text-slate-100 font-mono tabular-nums">
+                {isOnline
+                  ? "Telemetry Link: Online (Cloud Sync Active)"
+                  : "Telemetry Link: Offline — Saving in Local Memory"}
+              </div>
+              <div className="text-slate-400 mt-0.5 font-mono tabular-nums">
+                Buffered in Local Memory: {offlineQueue.length} packets (auto-transfers when net returns)
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={() => navigate("settings")}
+            className="text-xs font-semibold text-[#00E5FF] hover:underline whitespace-nowrap shrink-0 self-start sm:self-auto"
+          >
+            Local Memory Monitor &rarr;
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

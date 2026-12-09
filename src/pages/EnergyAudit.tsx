@@ -20,6 +20,7 @@ import {
   YAxis,
 } from "recharts";
 import { useIndustry } from "../context/IndustryContext";
+import { GridGeneratorPlanner } from "../components/energy/GridGeneratorPlanner";
 
 interface ShiftHandoverEntry {
   id: string;
@@ -179,11 +180,10 @@ export const EnergyAudit: React.FC = () => {
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:hidden">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-50">
-            Energy Cost Optimizer &amp; Shift Safety Audit
+            Grid Power, Generator Fuel &amp; Shift Safety Audit
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            {activeFacility.name} · {activeIndustry.name} · Power waste savings (৳ BDT) &amp; daily LOTO
-            shift handover log
+            {activeFacility.name} · {activeIndustry.name} · BD load-shedding forecast, diesel optimization, waste savings (৳ BDT) &amp; LOTO log
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -213,6 +213,9 @@ export const EnergyAudit: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* PART 0: BD LOAD-SHEDDING PREDICTOR & GENERATOR FUEL ("JALANI") PLANNER */}
+      <GridGeneratorPlanner />
 
       {/* PART 1: ENERGY & POWER WASTE OPTIMIZER */}
       <div className="space-y-5">

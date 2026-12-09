@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Building2, Code2, EyeOff, Factory, Lock, Plus, RotateCcw, ShieldCheck, UserCog } from "lucide-react";
 import { useIndustry } from "../context/IndustryContext";
 import { UserRole } from "../types/industrial";
+import { OfflineMemoryPanel } from "../components/settings/OfflineMemoryPanel";
 
 const ROLES: UserRole[] = [
   "System Admin",
@@ -332,6 +333,9 @@ export const Settings: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Offline Edge Local Memory Store-and-Forward Buffer */}
+      <OfflineMemoryPanel />
 
       {/* Data Privacy, Anti-Sabotage & Cyber Protection */}
       <div className="rounded-xl bg-[#0D1422] border border-emerald-500/30 p-5 space-y-5">
