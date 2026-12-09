@@ -38,7 +38,28 @@ export type MachineVisualKind =
   | "boiler"
   | "generator";
 
-export type OperationalStatus = "Operational" | "Warning" | "Critical" | "Maintenance";
+export type OperationalStatus =
+  | "Operational"
+  | "Warning"
+  | "Critical"
+  | "Maintenance"
+  | "Safety Halted";
+
+export type SafetyHazardReason =
+  | "Hand / Light-Curtain Breach"
+  | "Orna / Loose Garment Entanglement"
+  | "Foreign Object / Torque Jam";
+
+export interface SafetyInterlockState {
+  tripped: boolean;
+  reason: SafetyHazardReason;
+  sensorType: string;
+  trippedAt: string;
+  responseMs: number;
+  clearanceVerified: boolean;
+  lastManualResetBy?: string;
+  lastManualResetAt?: string;
+}
 
 export interface SensorReading {
   timestamp: string;
@@ -122,6 +143,7 @@ export interface MachineAsset {
   history: SensorReading[];
   maintenanceHistory: MaintenanceRecord[];
   prediction: MachinePrediction;
+  safetyInterlock?: SafetyInterlockState;
 }
 
 export interface IndustryPreset {
@@ -215,7 +237,8 @@ export type AlertCategory =
   | "Supplier Delay"
   | "Inventory Shortage"
   | "Weather Disruption"
-  | "Maintenance Overdue";
+  | "Maintenance Overdue"
+  | "Safety Interlock";
 
 export type AlertPriority = "Critical" | "High" | "Medium" | "Low";
 

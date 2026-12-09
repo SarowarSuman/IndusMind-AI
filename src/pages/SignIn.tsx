@@ -6,7 +6,7 @@ import { MarketingFooter } from "../components/layout/MarketingFooter";
 import { IndusMindLogo } from "../components/shared/IndusMindLogo";
 
 export const SignIn: React.FC = () => {
-  const { userName, setUserName, navigate } = useIndustry();
+  const { userName, login } = useIndustry();
 
   const [nameInput, setNameInput] = useState(userName);
   const [emailInput, setEmailInput] = useState("operator@indusmind.ai");
@@ -14,8 +14,7 @@ export const SignIn: React.FC = () => {
 
   const handleEnter = (e: React.FormEvent) => {
     e.preventDefault();
-    if (nameInput.trim()) setUserName(nameInput.trim());
-    navigate("dashboard");
+    login(nameInput.trim());
   };
 
   return (

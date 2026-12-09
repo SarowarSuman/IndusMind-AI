@@ -11,6 +11,7 @@ import {
   MaintenanceStatus,
   MaintenanceTask,
   PageRoute,
+  SafetyHazardReason,
   SupplyChainDisruption,
   UserRole,
   WeatherScenarioState,
@@ -87,6 +88,9 @@ export const GUIDED_DEMO_STEPS: GuidedStepDef[] = [
 ];
 
 interface IndustryContextValue {
+  isAuthenticated: boolean;
+  login: (operatorName?: string) => void;
+  logout: () => void;
   route: PageRoute;
   navigate: (r: PageRoute) => void;
   userRole: UserRole;
@@ -156,6 +160,8 @@ interface IndustryContextValue {
     protection: string;
   }>;
   recordSecurityEvent: (action: string, protection: string) => void;
+  triggerMachineSafetyTrip: (machineId: string, reason: SafetyHazardReason) => void;
+  manualResetMachineSafety: (machineId: string) => void;
 }
 
 const IndustryContext = createContext<IndustryContextValue | null>(null);
@@ -183,13 +189,36 @@ const VALID_ROUTES: PageRoute[] = [
   "settings",
 ];
 
+const PUBLIC_ROUTES: PageRoute[] = [
+  "home",
+  "platform",
+  "solutions",
+  "industries",
+  "technology",
+  "signin",
+];
+
+function getStoredAuth(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem("is_auth") === "true";
+  } catch {
+    return false;
+  }
+}
+
 function getInitialRoute(): PageRoute {
   if (typeof window === "undefined") return "home";
   const hash = window.location.hash.replace(/^#\/?/, "") as PageRoute;
-  return VALID_ROUTES.includes(hash) ? hash : "home";
+  if (!VALID_ROUTES.includes(hash)) return "home";
+  const authed = getStoredAuth();
+  if (!authed && !PUBLIC_ROUTES.includes(hash)) return "signin";
+  if (authed && hash === "signin") return "dashboard";
+  return hash;
 }
 
 export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(getStoredAuth);
   const [route, setRoute] = useState<PageRoute>(getInitialRoute);
   const [userRole, setUserRole] = useState<UserRole>(() => {
     try {
@@ -278,26 +307,41 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     },
   });
 
-  const navigate = useCallback((r: PageRoute) => {
-    setRoute(r);
-    if (typeof window !== "undefined") {
-      window.location.hash = r === "home" ? "" : `#${r}`;
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    }
-  }, []);
+  const navigate = useCallback(
+    (r: PageRoute) => {
+      let target = r;
+      if (!isAuthenticated && !PUBLIC_ROUTES.includes(r)) {
+        target = "signin";
+      } else if (isAuthenticated && r === "signin") {
+        target = "dashboard";
+      }
+      setRoute(target);
+      if (typeof window !== "undefined") {
+        window.location.hash = target === "home" ? "" : `#${target}`;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+    },
+    [isAuthenticated]
+  );
 
   useEffect(() => {
     const onHash = () => {
       const h = window.location.hash.replace(/^#\/?/, "") as PageRoute;
       if (VALID_ROUTES.includes(h)) {
-        setRoute(h);
+        if (!isAuthenticated && !PUBLIC_ROUTES.includes(h)) {
+          setRoute("signin");
+        } else if (isAuthenticated && h === "signin") {
+          setRoute("dashboard");
+        } else {
+          setRoute(h);
+        }
       } else if (!window.location.hash) {
         setRoute("home");
       }
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     try {
@@ -397,6 +441,17 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const recomputeLines = (fac: FactoryEnvironment): FactoryEnvironment["lines"] => {
     return fac.lines.map((line) => {
       const lineMachines = fac.machines.filter((m) => line.machineIds.includes(m.id));
+      const hasSafetyHalted = lineMachines.some(
+        (m) => m.status === "Safety Halted" || Boolean(m.safetyInterlock?.tripped)
+      );
+      if (hasSafetyHalted) {
+        return {
+          ...line,
+          efficiencyPct: 0,
+          actualUnits: 0,
+          status: "Halted",
+        };
+      }
       const avgHealth =
         lineMachines.reduce((s, m) => s + m.prediction.healthScore, 0) /
         Math.max(1, lineMachines.length);
@@ -426,6 +481,7 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         const updatedMachines = fac.machines.map((m) => {
           if (m.id !== machineId) return m;
+          if (m.safetyInterlock?.tripped) return m;
           const merged = { ...m, ...updates };
           const { prediction, derivedStatus } = evaluateMachinePrediction(merged);
           const nowIso = new Date().toISOString();
@@ -845,6 +901,7 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           : Math.floor(Math.random() * fac.machines.length);
 
       const updatedMachines = fac.machines.map((m, idx) => {
+        if (m.safetyInterlock?.tripped) return m;
         const spike = idx === targetIdx ? 0.92 : Math.random() * 0.4;
         const temp = Number(
           (m.thresholds.tempNominal + (m.thresholds.tempMax - m.thresholds.tempNominal) * spike).toFixed(1)
@@ -926,6 +983,7 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const runStreamTick = () => {
       updateActiveFacility((fac) => {
         const updatedMachines = fac.machines.map((m) => {
+          if (m.safetyInterlock?.tripped) return m;
           const jitterTemp = (Math.random() - 0.45) * 1.8;
           const jitterVib = (Math.random() - 0.45) * 0.32;
           const jitterPower = (Math.random() - 0.48) * 1.8;
@@ -965,7 +1023,9 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         if (focusM) {
           queueMicrotask(() => {
             setLastStreamNotice(
-              `Live stream active (1.5s cycle) · ${focusM.id}: ${focusM.temperature.toFixed(1)}°C · ${focusM.vibration.toFixed(2)} mm/s · Health ${focusM.prediction.healthScore}%`
+              focusM.safetyInterlock?.tripped
+                ? `SAFETY INTERLOCK LOCKED · ${focusM.id} (${focusM.safetyInterlock.reason}) · 0 RPM · Awaiting Physical Clearance & Manual Switch ON`
+                : `Live stream active (1.5s cycle) · ${focusM.id}: ${focusM.temperature.toFixed(1)}°C · ${focusM.vibration.toFixed(2)} mm/s · Health ${focusM.prediction.healthScore}%`
             );
           });
         }
@@ -1048,9 +1108,13 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const startGuidedDemo = useCallback(() => {
+    if (!isAuthenticated) {
+      navigate("signin");
+      return;
+    }
     setGuidedStep(1);
     applyGuidedStepState(1);
-  }, [applyGuidedStepState]);
+  }, [applyGuidedStepState, isAuthenticated, navigate]);
 
   const nextGuidedStep = useCallback(() => {
     setGuidedStep((prev) => {
@@ -1072,7 +1136,218 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setGuidedStep(null);
   }, []);
 
+  const triggerMachineSafetyTrip = useCallback(
+    (machineId: string, reason: SafetyHazardReason) => {
+      const nowIso = new Date().toISOString();
+      const sensorType =
+        reason === "Hand / Light-Curtain Breach"
+          ? "Optical Safety Light-Curtain & IR Proximity Array"
+          : reason === "Orna / Loose Garment Entanglement"
+          ? "Laser Fabric-Pull & Inlet Optical Pinch Detector"
+          : "Instantaneous Drive Torque-Spike & Jam Relay";
+      const responseMs = reason === "Hand / Light-Curtain Breach" ? 24 : reason === "Orna / Loose Garment Entanglement" ? 32 : 38;
+
+      updateActiveFacility((fac) => {
+        const target = fac.machines.find((m) => m.id === machineId);
+        if (!target) return fac;
+
+        const updatedMachines = fac.machines.map((m) => {
+          if (m.id !== machineId) return m;
+          return {
+            ...m,
+            status: "Safety Halted" as const,
+            rpm: 0,
+            powerKw: 0,
+            safetyInterlock: {
+              tripped: true,
+              reason,
+              sensorType,
+              trippedAt: nowIso,
+              responseMs,
+              clearanceVerified: false,
+            },
+            history: [
+              ...m.history.slice(-29),
+              {
+                timestamp: nowIso,
+                temperature: m.temperature,
+                vibration: 0,
+                powerKw: 0,
+                rpm: 0,
+                healthScore: m.prediction.healthScore,
+              },
+            ],
+          };
+        });
+
+        const safetyAlert: IndustrialAlert = {
+          id: `alrt-safe-${machineId}-${Date.now()}`,
+          title: `AUTO-CUTOFF SAFETY TRIP — ${target.name} (${machineId})`,
+          message: `${reason} detected by ${sensorType}. Local hardware relay halted ${machineId} to 0 RPM in ${responseMs}ms. Auto-restart blocked.`,
+          recommendedAction:
+            "Physically extract trapped hand/fabric/debris, verify clear safety zone, and turn Manual Safety Switch ON to resume.",
+          category: "Safety Interlock",
+          priority: "Critical",
+          timestamp: nowIso,
+          read: false,
+          resolved: false,
+          machineId,
+        };
+
+        const nextFac: FactoryEnvironment = {
+          ...fac,
+          machines: updatedMachines,
+          alerts: [safetyAlert, ...fac.alerts].slice(0, 40),
+          activityLog: [
+            {
+              id: `act-${Date.now()}`,
+              timestamp: nowIso,
+              type: "alert" as const,
+              description: `SAFETY AUTO-OFF: ${machineId} halted in ${responseMs}ms due to ${reason}. Manual switch required to restart.`,
+            },
+            ...fac.activityLog,
+          ].slice(0, 30),
+        };
+        return { ...nextFac, lines: recomputeLines(nextFac) };
+      });
+
+      setSelectedMachineId(machineId);
+      setLastStreamNotice(
+        `EMERGENCY AUTO-OFF (${responseMs}ms) · ${machineId} halted due to ${reason}. Remove obstruction & toggle Manual Switch ON.`
+      );
+      recordSecurityEvent(
+        `Local SIL-3 safety relay cut power to ${machineId} (${reason})`,
+        "Auto-Restart Blocked"
+      );
+    },
+    [recordSecurityEvent, updateActiveFacility]
+  );
+
+  const manualResetMachineSafety = useCallback(
+    (machineId: string) => {
+      const nowIso = new Date().toISOString();
+      updateActiveFacility((fac) => {
+        const target = fac.machines.find((m) => m.id === machineId);
+        if (!target) return fac;
+
+        const updatedMachines = fac.machines.map((m) => {
+          if (m.id !== machineId) return m;
+          const restored = {
+            ...m,
+            rpm: m.thresholds.rpmNominal,
+            powerKw: m.thresholds.powerNominal,
+            vibration: m.thresholds.vibrationNominal,
+            safetyInterlock: m.safetyInterlock
+              ? {
+                  ...m.safetyInterlock,
+                  tripped: false,
+                  clearanceVerified: true,
+                  lastManualResetBy: userName,
+                  lastManualResetAt: nowIso,
+                }
+              : undefined,
+          };
+          const { prediction, derivedStatus } = evaluateMachinePrediction(restored);
+          return {
+            ...restored,
+            status: derivedStatus,
+            prediction,
+            history: [
+              ...m.history.slice(-29),
+              {
+                timestamp: nowIso,
+                temperature: restored.temperature,
+                vibration: restored.vibration,
+                powerKw: restored.powerKw,
+                rpm: restored.rpm,
+                healthScore: prediction.healthScore,
+              },
+            ],
+          };
+        });
+
+        const updatedAlerts = fac.alerts.map((a) =>
+          a.machineId === machineId && a.category === "Safety Interlock"
+            ? { ...a, resolved: true, read: true }
+            : a
+        );
+
+        const nextFac: FactoryEnvironment = {
+          ...fac,
+          machines: updatedMachines,
+          alerts: updatedAlerts,
+          activityLog: [
+            {
+              id: `act-${Date.now()}`,
+              timestamp: nowIso,
+              type: "maintenance" as const,
+              description: `MANUAL SAFETY RESET: ${userName} cleared obstruction and switched ${machineId} back ON.`,
+            },
+            ...fac.activityLog,
+          ].slice(0, 30),
+        };
+        return { ...nextFac, lines: recomputeLines(nextFac) };
+      });
+
+      setLastStreamNotice(
+        `Obstruction cleared · ${machineId} switched ON manually by ${userName} (${userRole}).`
+      );
+      recordSecurityEvent(
+        `Verified physical clearance & manual switch-ON for ${machineId}`,
+        "SIL-3 Manual Reset"
+      );
+    },
+    [recordSecurityEvent, updateActiveFacility, userName, userRole]
+  );
+
+  const login = useCallback(
+    (operatorName?: string) => {
+      const cleanName = operatorName?.trim();
+      if (cleanName) {
+        setUserName(cleanName);
+      }
+      setIsAuthenticated(true);
+      try {
+        localStorage.setItem("is_auth", "true");
+        if (cleanName) localStorage.setItem("is_user", cleanName);
+      } catch {
+        // ignore storage errors
+      }
+      setRoute("dashboard");
+      if (typeof window !== "undefined") {
+        window.location.hash = "#dashboard";
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
+      recordSecurityEvent(
+        `Operator ${cleanName || userName} logged into command workspace`,
+        "Session Authenticated"
+      );
+    },
+    [recordSecurityEvent, userName]
+  );
+
+  const logout = useCallback(() => {
+    setIsAuthenticated(false);
+    setIsSimulating(false);
+    setCopilotOpen(false);
+    setGuidedStep(null);
+    try {
+      localStorage.removeItem("is_auth");
+    } catch {
+      // ignore storage errors
+    }
+    setRoute("home");
+    if (typeof window !== "undefined") {
+      window.location.hash = "";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+    recordSecurityEvent(`Operator ${userName} signed out`, "Session Closed");
+  }, [recordSecurityEvent, userName]);
+
   const value: IndustryContextValue = {
+    isAuthenticated,
+    login,
+    logout,
     route,
     navigate,
     userRole,
@@ -1123,6 +1398,8 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setExportWatermark,
     securityAuditLog,
     recordSecurityEvent,
+    triggerMachineSafetyTrip,
+    manualResetMachineSafety,
   };
 
   return <IndustryContext.Provider value={value}>{children}</IndustryContext.Provider>;

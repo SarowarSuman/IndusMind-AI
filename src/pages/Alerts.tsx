@@ -23,6 +23,7 @@ const CATEGORIES: Array<"All" | AlertCategory> = [
   "Inventory Shortage",
   "Weather Disruption",
   "Maintenance Overdue",
+  "Safety Interlock",
 ];
 
 const PRIORITY_BADGE: Record<AlertPriority, string> = {

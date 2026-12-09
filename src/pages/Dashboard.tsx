@@ -148,20 +148,48 @@ export const Dashboard: React.FC = () => {
         })}
       </div>
 
-      {/* Zero-Trust Industrial Data & Cyber Protection Bar */}
+      {machines.some((m) => m.safetyInterlock?.tripped || m.status === "Safety Halted") && (
+        <div className="rounded-xl border border-[#EF4444]/50 bg-[#EF4444]/10 px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
+          <div className="flex items-start sm:items-center gap-2.5 text-xs text-slate-100">
+            <AlertTriangle className="h-4 w-4 text-[#EF4444] shrink-0 mt-0.5 sm:mt-0" />
+            <span>
+              <strong>Safety Auto-Cutoff Triggered:</strong>{" "}
+              {machines
+                .filter((m) => m.safetyInterlock?.tripped || m.status === "Safety Halted")
+                .map((m) => `${m.id} (${m.safetyInterlock?.reason || "Interlock"})`)
+                .join(", ")}{" "}
+              locked at 0 RPM. Extract obstruction &amp; use Manual Safety Switch ON to resume.
+            </span>
+          </div>
+          <button
+            onClick={() => {
+              const halted = machines.find(
+                (m) => m.safetyInterlock?.tripped || m.status === "Safety Halted"
+              );
+              if (halted) setSelectedMachineId(halted.id);
+              navigate("machines");
+            }}
+            className="text-xs font-semibold text-[#EF4444] hover:underline whitespace-nowrap self-start md:self-auto"
+          >
+            Inspect &amp; Manual Switch ON &rarr;
+          </button>
+        </div>
+      )}
+
+      {/* Zero-Trust Industrial Data & Physical Safety Shield Bar */}
       <div className="rounded-xl border border-emerald-500/25 bg-[#0D1422] px-4 py-3 flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
         <div className="flex items-start sm:items-center gap-2.5 text-xs text-slate-300">
           <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5 sm:mt-0" />
           <span>
-            <strong className="text-emerald-300">Plant Cyber Shield Active:</strong>{" "}
-            One-Way Read-Only PLC Diode (zero remote machine control) · AES-256 &amp; TLS 1.3 Encrypted · Tenant-Isolated Facility Silo
+            <strong className="text-emerald-300">Plant Safety &amp; Cyber Shield Active:</strong>{" "}
+            Local SIL-3 Auto-Cutoff (&lt;40ms hand/orna/jam stop + manual reset) · One-Way Read-Only PLC Diode · AES-256 Encrypted
           </span>
         </div>
         <button
-          onClick={() => navigate("settings")}
+          onClick={() => navigate("machines")}
           className="text-xs font-semibold text-[#00E5FF] hover:underline whitespace-nowrap self-start md:self-auto"
         >
-          Privacy &amp; Security Controls &rarr;
+          Safety Interlock &amp; Machines &rarr;
         </button>
       </div>
 

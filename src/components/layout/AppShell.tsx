@@ -11,6 +11,7 @@ import {
   Factory,
   Home,
   LayoutDashboard,
+  LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -77,6 +78,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setCopilotOpen,
     guidedStep,
     startGuidedDemo,
+    logout,
   } = useIndustry();
 
   const [collapsed, setCollapsed] = useState(false);
@@ -169,6 +171,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <Home className="h-3.5 w-3.5" />
             {!collapsed && <span>Back to Website</span>}
           </button>
+          <button
+            onClick={logout}
+            className="flex w-full items-center justify-center gap-2 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            {!collapsed && <span>Logout ({userName})</span>}
+          </button>
         </div>
       </aside>
 
@@ -245,6 +254,16 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 className="w-full rounded-lg border border-slate-700 px-3 py-2.5 text-xs text-slate-300"
               >
                 Back to Website
+              </button>
+              <button
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  logout();
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2.5 text-xs font-semibold text-rose-300"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Logout
               </button>
             </div>
           </aside>
@@ -411,6 +430,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <option value="Maintenance Engineer">Maintenance Engineer</option>
                 <option value="Production Manager">Production Manager</option>
               </select>
+
+              <button
+                onClick={logout}
+                title={`Logout (${userName})`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20 whitespace-nowrap shrink-0"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Logout</span>
+              </button>
             </div>
           </div>
         </header>

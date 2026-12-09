@@ -336,16 +336,6 @@ export const Home: React.FC = () => {
                 })}
               </div>
 
-              {/* Mobile Quick Enter CTA */}
-              <div className="md:hidden pointer-events-auto mt-3.5 flex justify-center">
-                <button
-                  onClick={() => navigate("dashboard")}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#c6ff2e] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#0f1626] shadow-lg active:scale-[0.98]"
-                >
-                  Enter Command Center
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
             </div>
           </div>
 
@@ -430,17 +420,6 @@ export const Home: React.FC = () => {
                 );
               })}
             </div>
-          </div>
-
-          {/* Bottom-Right Quick Launch CTA inside Hero */}
-          <div className="hidden md:flex absolute right-9 bottom-7 z-10 items-center gap-3">
-            <button
-              onClick={() => navigate("dashboard")}
-              className="inline-flex items-center gap-2 rounded-full bg-[#c6ff2e] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-[#0f1626] hover:brightness-105 transition-all"
-            >
-              Enter Command Center
-              <ArrowRight className="h-3.5 w-3.5" />
-            </button>
           </div>
 
           {/* Scroll Cue */}

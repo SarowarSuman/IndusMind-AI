@@ -1,5 +1,5 @@
-import React, { useState } from "react";
-import { Bot, CalendarPlus, Compass, Focus, Layers, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Bot, CalendarPlus, Compass, Focus, Layers, Power, RotateCcw, ShieldAlert, ShieldCheck, ZoomIn, ZoomOut } from "lucide-react";
 import { useIndustry } from "../context/IndustryContext";
 import { FactoryTwin3D, TwinCameraPreset } from "../components/three/FactoryTwin3D";
 
@@ -12,7 +12,15 @@ export const DigitalTwin: React.FC = () => {
     navigate,
     askCopilot,
     createMaintenanceTask,
+    triggerMachineSafetyTrip,
+    manualResetMachineSafety,
   } = useIndustry();
+
+  const [clearanceOk, setClearanceOk] = useState(false);
+
+  useEffect(() => {
+    setClearanceOk(false);
+  }, [selectedMachineId, selectedMachine.safetyInterlock?.tripped]);
 
   const [cameraPreset, setCameraPreset] = useState<TwinCameraPreset>("overview");
   const [presetTrigger, setPresetTrigger] = useState(0);
@@ -135,7 +143,8 @@ export const DigitalTwin: React.FC = () => {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 my-auto">
                 {activeFacility.machines.map((m) => {
-                  const isCrit = m.prediction.riskLevel === "Critical Risk";
+                  const isCrit =
+                    m.status === "Safety Halted" || m.prediction.riskLevel === "Critical Risk";
                   const isWarn =
                     m.prediction.riskLevel === "High Risk" || m.prediction.riskLevel === "Moderate Risk";
                   return (
@@ -183,7 +192,7 @@ export const DigitalTwin: React.FC = () => {
               </span>
               <span
                 className={`font-mono text-xs font-semibold ${
-                  selectedMachine.status === "Critical"
+                  selectedMachine.status === "Safety Halted" || selectedMachine.status === "Critical"
                     ? "text-[#EF4444]"
                     : selectedMachine.status === "Warning"
                     ? "text-[#F59E0B]"
@@ -235,6 +244,86 @@ export const DigitalTwin: React.FC = () => {
               <p className="text-xs text-slate-400 leading-relaxed">
                 {selectedMachine.prediction.recommendedAction}
               </p>
+            </div>
+
+            <div
+              className={`rounded-lg border p-3 space-y-2 text-xs ${
+                selectedMachine.safetyInterlock?.tripped
+                  ? "border-[#EF4444]/60 bg-[#EF4444]/10"
+                  : "border-slate-800 bg-[#0D1422]"
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-100 flex items-center gap-1.5">
+                  {selectedMachine.safetyInterlock?.tripped ? (
+                    <ShieldAlert className="h-3.5 w-3.5 text-[#EF4444]" />
+                  ) : (
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#22C55E]" />
+                  )}
+                  Safety Auto-Cutoff Interlock
+                </span>
+                <span
+                  className={`font-mono text-[11px] font-semibold ${
+                    selectedMachine.safetyInterlock?.tripped ? "text-[#EF4444]" : "text-[#22C55E]"
+                  }`}
+                >
+                  {selectedMachine.safetyInterlock?.tripped ? "0 RPM LOCKED" : "ARMED"}
+                </span>
+              </div>
+              {selectedMachine.safetyInterlock?.tripped ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] text-slate-200">
+                    Halted in {selectedMachine.safetyInterlock.responseMs}ms:{" "}
+                    {selectedMachine.safetyInterlock.reason}.
+                  </p>
+                  <label className="flex items-start gap-2 text-[11px] text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={clearanceOk}
+                      onChange={(e) => setClearanceOk(e.target.checked)}
+                      className="mt-0.5 accent-[#22C55E]"
+                    />
+                    <span>Obstruction removed &amp; zone clear</span>
+                  </label>
+                  <button
+                    type="button"
+                    disabled={!clearanceOk}
+                    onClick={() => manualResetMachineSafety(selectedMachine.id)}
+                    className={`w-full inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-bold ${
+                      clearanceOk
+                        ? "bg-[#22C55E] text-[#070B14]"
+                        : "bg-slate-800 text-slate-500 cursor-not-allowed"
+                    }`}
+                  >
+                    <Power className="h-3.5 w-3.5" />
+                    Manual Switch ON
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerMachineSafetyTrip(selectedMachine.id, "Hand / Light-Curtain Breach")
+                    }
+                    className="rounded border border-[#EF4444]/40 bg-[#EF4444]/10 px-2 py-1 text-[11px] font-semibold text-[#EF4444] hover:bg-[#EF4444]/20"
+                  >
+                    Test Hand Auto-OFF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerMachineSafetyTrip(
+                        selectedMachine.id,
+                        "Orna / Loose Garment Entanglement"
+                      )
+                    }
+                    className="rounded border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2 py-1 text-[11px] font-semibold text-[#F59E0B] hover:bg-[#F59E0B]/20"
+                  >
+                    Test Orna / Cloth Auto-OFF
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5">

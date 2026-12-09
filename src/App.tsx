@@ -22,8 +22,22 @@ import { SupplyChain } from "./pages/SupplyChain";
 import { Technology } from "./pages/Technology";
 import { Weather } from "./pages/Weather";
 
+const PUBLIC_PAGES = new Set(["home", "platform", "solutions", "industries", "technology", "signin"]);
+
 const RouteView: React.FC = () => {
-  const { route } = useIndustry();
+  const { route, isAuthenticated } = useIndustry();
+
+  if (!isAuthenticated && !PUBLIC_PAGES.has(route)) {
+    return <SignIn />;
+  }
+
+  if (isAuthenticated && route === "signin") {
+    return (
+      <AppShell>
+        <Dashboard />
+      </AppShell>
+    );
+  }
 
   switch (route) {
     case "home":

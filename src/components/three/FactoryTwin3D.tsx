@@ -23,7 +23,7 @@ const _targetVec = new THREE.Vector3();
 const _pointer = new THREE.Vector2();
 
 function statusHexColor(status: MachineAsset["status"], riskLevel: string): number {
-  if (status === "Critical" || riskLevel === "Critical Risk") return 0xef4444;
+  if (status === "Safety Halted" || status === "Critical" || riskLevel === "Critical Risk") return 0xef4444;
   if (status === "Warning" || riskLevel === "High Risk" || riskLevel === "Moderate Risk") return 0xf59e0b;
   return 0x22c55e;
 }
@@ -341,6 +341,19 @@ function buildCompositeMachine(machine: MachineAsset): BuiltMachineHandle {
     grille.position.set(0.89, 0.72, 0);
     group.add(grille);
 
+    const fanWheel = new THREE.Group();
+    fanWheel.position.set(0.95, 0.72, 0);
+    const fanHub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 14), copperAccent);
+    fanHub.rotation.z = Math.PI / 2;
+    fanWheel.add(fanHub);
+    for (let b = 0; b < 3; b++) {
+      const fBlade = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.5, 0.08), brushedAlum);
+      fBlade.rotation.x = (b * Math.PI) / 3;
+      fanWheel.add(fBlade);
+    }
+    group.add(fanWheel);
+    rotor = fanWheel;
+
     const muffler = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.72, 14), darkSteel);
     muffler.position.set(-0.55, 1.45, -0.25);
     group.add(muffler);
@@ -506,8 +519,13 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
     scene.background = new THREE.Color(0x070b14);
     scene.fog = new THREE.FogExp2(0x070b14, 0.022);
 
-    const camera = new THREE.PerspectiveCamera(compact ? 42 : 44, width / height, 0.1, 120);
-    camera.position.set(10.5, 8.2, 11.8);
+    const initAspect = width / height;
+    const camera = new THREE.PerspectiveCamera(compact ? 42 : 44, initAspect, 0.1, 120);
+    if (initAspect > 1.2) {
+      camera.position.set(compact ? 8.2 : 9.0, compact ? 6.2 : 6.9, compact ? 9.0 : 9.8);
+    } else {
+      camera.position.set(10.0, 7.8, 11.2);
+    }
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -600,6 +618,14 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
     corePedestal.position.y = 0.18;
     coreGroup.add(corePedestal);
 
+    const corePadRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.42, 0.56, 32),
+      new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+    );
+    corePadRing.rotation.x = -Math.PI / 2;
+    corePadRing.position.y = 0.365;
+    coreGroup.add(corePadRing);
+
     const coreCrystal = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.55, 0),
       new THREE.MeshStandardMaterial({
@@ -634,11 +660,24 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
     // Build all machines & data pathways
     const machineHandles = new Map<string, BuiltMachineHandle>();
     const pickTargets: THREE.Object3D[] = [];
-    const packetCurves: Array<{ curve: THREE.CatmullRomCurve3; packet: THREE.Mesh; speed: number; offset: number }> = [];
+    const packetCurves: Array<{
+      machineId: string;
+      curve: THREE.CatmullRomCurve3;
+      packet: THREE.Mesh;
+      halo: THREE.Mesh;
+      tubeMat: THREE.MeshBasicMaterial;
+      speed: number;
+      offset: number;
+    }> = [];
 
-    const packetGeo = new THREE.SphereGeometry(0.085, 8, 8);
+    const packetGeo = new THREE.SphereGeometry(0.125, 12, 12);
+    const haloGeo = new THREE.SphereGeometry(0.22, 12, 12);
     const packetMatCyan = new THREE.MeshBasicMaterial({ color: 0x00e5ff });
     const packetMatAmber = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+    const packetMatRed = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    const haloMatCyan = new THREE.MeshBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.28 });
+    const haloMatAmber = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.3 });
+    const haloMatRed = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.35 });
 
     machinesRef.current.forEach((m, idx) => {
       const handle = buildCompositeMachine(m);
@@ -646,27 +685,59 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
       machineHandles.set(m.id, handle);
       pickTargets.push(handle.hitMesh);
 
-      // Curved data pathway from machine to central AI Edge Core
-      const start = new THREE.Vector3(m.position3D[0], 0.28, m.position3D[2]);
-      const mid = new THREE.Vector3(m.position3D[0] * 0.45, 0.16, m.position3D[2] * 0.45);
-      const end = new THREE.Vector3(0, 0.35, 0);
+      // Elevated direct signal pathway from machine to central AI Edge Core (crisp on both PC & mobile)
+      const start = new THREE.Vector3(m.position3D[0], 0.32, m.position3D[2]);
+      const mid = new THREE.Vector3(m.position3D[0] * 0.48, 0.26, m.position3D[2] * 0.48);
+      const end = new THREE.Vector3(0, 0.4, 0);
       const curve = new THREE.CatmullRomCurve3([start, mid, end]);
+      const tubeMat = new THREE.MeshBasicMaterial({
+        color:
+          m.status === "Safety Halted"
+            ? 0xef4444
+            : idx % 2 === 0
+            ? 0x00e5ff
+            : 0x38bdf8,
+        transparent: true,
+        opacity: 0.62,
+      });
       const tube = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 18, 0.025, 6, false),
-        new THREE.MeshBasicMaterial({
-          color: idx % 2 === 0 ? 0x00e5ff : 0x3b82f6,
-          transparent: true,
-          opacity: 0.35,
-        })
+        new THREE.TubeGeometry(curve, 24, 0.042, 8, false),
+        tubeMat
       );
       scene.add(tube);
 
-      const packet = new THREE.Mesh(
-        packetGeo,
-        m.status === "Operational" ? packetMatCyan : packetMatAmber
-      );
-      scene.add(packet);
-      packetCurves.push({ curve, packet, speed: 0.28 + idx * 0.04, offset: idx * 0.17 });
+      const isHaltedInit = m.status === "Safety Halted" || Boolean(m.safetyInterlock?.tripped);
+      const pktMat = isHaltedInit
+        ? packetMatRed
+        : m.status === "Operational"
+        ? packetMatCyan
+        : packetMatAmber;
+      const hMat = isHaltedInit
+        ? haloMatRed
+        : m.status === "Operational"
+        ? haloMatCyan
+        : haloMatAmber;
+
+      // Dual spaced signal packets per conduit so continuous direct signals stay prominent on wide PC displays
+      for (const phase of [0, 0.5]) {
+        const offset = (idx * 0.17 + phase) % 1;
+        const packet = new THREE.Mesh(packetGeo, pktMat);
+        const halo = new THREE.Mesh(haloGeo, hMat);
+        curve.getPointAt(offset, _targetVec);
+        packet.position.copy(_targetVec);
+        halo.position.copy(_targetVec);
+        scene.add(packet);
+        scene.add(halo);
+        packetCurves.push({
+          machineId: m.id,
+          curve,
+          packet,
+          halo,
+          tubeMat,
+          speed: 0.28 + idx * 0.035,
+          offset,
+        });
+      }
     });
 
     // Atmospheric data particles
@@ -693,15 +764,15 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
     controls.maxPolarAngle = Math.PI / 2 - 0.06;
     controls.minDistance = 4.5;
     controls.maxDistance = 26;
-    controls.autoRotate = !isSoftwareGl && !reducedMotion && compact;
-    controls.autoRotateSpeed = 0.45;
+    controls.autoRotate = compact;
+    controls.autoRotateSpeed = reducedMotion ? 0.28 : 0.48;
     controls.target.set(0, 0.7, 0);
 
     canvasDomRef.current = renderer.domElement;
     renderer.domElement.style.touchAction = touchOrbitRef.current ? "none" : "pan-y";
 
     const onPointerDownCapture = (e: PointerEvent) => {
-      if (e.pointerType === "mouse") {
+      if (e.pointerType !== "touch") {
         controls.enabled = true;
       } else {
         controls.enabled = touchOrbitRef.current;
@@ -802,7 +873,7 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
           frameId = window.setTimeout(poll, 5);
         } else {
           if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
+          frameId = window.setTimeout(cb, 33);
         }
       };
       frameId = window.setTimeout(poll, 5);
@@ -840,17 +911,37 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
 
       controls.update();
 
-      // Update machine visuals dynamically from shared state
-      if (!reducedMotion) {
-        coreCrystal.rotation.y += delta * 0.7;
-        coreRing1.rotation.z += delta * 0.5;
-        coreRing2.rotation.x -= delta * 0.4;
-        particles.rotation.y += delta * 0.025;
+      // Update machine visuals & direct telemetry signal flow dynamically from shared state
+      const signalFlowScale = reducedMotion ? 0.75 : 1.0;
+      coreCrystal.rotation.y += delta * 0.7 * signalFlowScale;
+      coreRing1.rotation.z += delta * 0.5 * signalFlowScale;
+      coreRing2.rotation.x -= delta * 0.4 * signalFlowScale;
+      corePadRing.material.opacity = 0.55 + Math.sin(elapsed * 3.2) * 0.2;
+      particles.rotation.y += delta * 0.025 * signalFlowScale;
 
-        for (const item of packetCurves) {
-          const t = (elapsed * item.speed + item.offset) % 1;
+      for (const item of packetCurves) {
+        const machine = machinesRef.current.find((mm) => mm.id === item.machineId);
+        const isHalted =
+          machine?.status === "Safety Halted" || Boolean(machine?.safetyInterlock?.tripped);
+        if (isHalted) {
+          item.packet.material = packetMatRed;
+          item.halo.material = haloMatRed;
+          item.tubeMat.color.setHex(0xef4444);
+          item.curve.getPointAt(0.08, _targetVec);
+          item.packet.position.copy(_targetVec);
+          item.halo.position.copy(_targetVec);
+          const pulse = 0.85 + Math.sin(elapsed * 6) * 0.3;
+          item.halo.scale.setScalar(pulse);
+        } else {
+          const isNominal = !machine || machine.status === "Operational";
+          item.packet.material = isNominal ? packetMatCyan : packetMatAmber;
+          item.halo.material = isNominal ? haloMatCyan : haloMatAmber;
+          item.tubeMat.color.setHex(isNominal ? 0x00e5ff : 0xf59e0b);
+          const t = (elapsed * item.speed * signalFlowScale + item.offset) % 1;
           item.curve.getPointAt(t, _targetVec);
           item.packet.position.copy(_targetVec);
+          item.halo.position.copy(_targetVec);
+          item.halo.scale.setScalar(1);
         }
       }
 
@@ -862,29 +953,33 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
         handle.beaconMat.emissive.setHex(hex);
         handle.ringMat.color.setHex(hex);
 
+        const isHalted = m.status === "Safety Halted" || Boolean(m.safetyInterlock?.tripped);
         const isSelected = selectedIdRef.current === m.id;
-        handle.ringMat.opacity = isSelected ? 0.95 : m.status === "Critical" ? 0.72 + Math.sin(elapsed * 5) * 0.2 : 0.42;
+        handle.ringMat.opacity = isSelected
+          ? 0.95
+          : isHalted || m.status === "Critical"
+          ? 0.72 + Math.sin(elapsed * 5) * 0.2
+          : 0.42;
 
-        if (!reducedMotion) {
-          const speedScale = m.status === "Critical" ? 0.45 : 1;
-          if (handle.rotor) {
-            handle.rotor.rotation.x += delta * 6.5 * speedScale;
-          }
-          if (handle.armJoint) {
-            handle.armJoint.rotation.y = Math.sin(elapsed * 0.85 * speedScale) * 0.55;
-          }
-          if (handle.beltParcels) {
-            handle.beltParcels.forEach((box, bIdx) => {
-              const xPos = (((elapsed * 0.45 * speedScale + bIdx * 0.68) % 2.04) - 1.02);
-              box.position.x = xPos;
-            });
-          }
-          // Subtle vibration jitter when vibration is high
-          if (m.status === "Critical") {
-            handle.group.position.x = m.position3D[0] + Math.sin(elapsed * 42) * 0.025;
-          } else {
-            handle.group.position.x = m.position3D[0];
-          }
+        // Always animate running machines visibly on both PC & mobile; freeze completely on Safety Halted
+        const speedScale = (isHalted ? 0 : m.status === "Critical" ? 0.45 : 1) * signalFlowScale;
+        if (handle.rotor) {
+          handle.rotor.rotation.x += delta * 6.5 * speedScale;
+        }
+        if (handle.armJoint && !isHalted) {
+          handle.armJoint.rotation.y = Math.sin(elapsed * 0.85 * speedScale) * 0.55;
+        }
+        if (handle.beltParcels && !isHalted) {
+          handle.beltParcels.forEach((box, bIdx) => {
+            const xPos = (((elapsed * 0.45 * speedScale + bIdx * 0.68) % 2.04) - 1.02);
+            box.position.x = xPos;
+          });
+        }
+        // Subtle vibration jitter when running at Critical vibration, complete stop when Safety Halted
+        if (m.status === "Critical" && !isHalted) {
+          handle.group.position.x = m.position3D[0] + Math.sin(elapsed * 42) * 0.025;
+        } else {
+          handle.group.position.x = m.position3D[0];
         }
       }
 
@@ -1005,6 +1100,7 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
             </span>
             <span
               className={`text-xs font-semibold ${
+                hoveredMachine.machine.status === "Safety Halted" ||
                 hoveredMachine.machine.prediction.riskLevel === "Critical Risk"
                   ? "text-[#EF4444]"
                   : hoveredMachine.machine.prediction.riskLevel === "Low Risk"
@@ -1012,7 +1108,9 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
                   : "text-[#F59E0B]"
               }`}
             >
-              {hoveredMachine.machine.prediction.riskLevel}
+              {hoveredMachine.machine.status === "Safety Halted"
+                ? "SAFETY HALTED"
+                : hoveredMachine.machine.prediction.riskLevel}
             </span>
           </div>
           <p className="text-xs font-medium text-slate-100 mt-1 truncate">
@@ -1020,8 +1118,11 @@ export const FactoryTwin3D: React.FC<FactoryTwin3DProps> = ({
           </p>
           <div className="mt-2 space-y-1 text-xs text-slate-300 font-mono tabular-nums">
             <div className="flex justify-between">
-              <span className="text-slate-400">Health Score</span>
-              <span>{hoveredMachine.machine.prediction.healthScore}%</span>
+              <span className="text-slate-400">Speed / Power</span>
+              <span>
+                {Math.round(hoveredMachine.machine.rpm)} RPM ·{" "}
+                {hoveredMachine.machine.powerKw.toFixed(1)} kW
+              </span>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-400">Vibration</span>

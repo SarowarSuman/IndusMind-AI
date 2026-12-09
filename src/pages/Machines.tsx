@@ -1,5 +1,5 @@
-import React, { useRef, useState } from "react";
-import { Activity, Download, Plus, Search, Upload, Webhook, Wrench } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { Activity, Download, Plus, Power, Search, ShieldAlert, ShieldCheck, Upload, Webhook, Wrench } from "lucide-react";
 import { useIndustry } from "../context/IndustryContext";
 import { MachineAsset, MachineVisualKind } from "../types/industrial";
 
@@ -12,6 +12,8 @@ export const Machines: React.FC = () => {
     selectedMachine,
     addCustomMachine,
     updateMachineSensors,
+    triggerMachineSafetyTrip,
+    manualResetMachineSafety,
     navigate,
   } = useIndustry();
 
@@ -21,6 +23,11 @@ export const Machines: React.FC = () => {
   const [showAddForm, setShowAddForm] = useState(false);
   const [showWebhookPanel, setShowWebhookPanel] = useState(false);
   const [importStatus, setImportStatus] = useState<string | null>(null);
+  const [clearanceChecked, setClearanceChecked] = useState(false);
+
+  useEffect(() => {
+    setClearanceChecked(false);
+  }, [selectedMachineId, selectedMachine.safetyInterlock?.tripped]);
 
   const [newName, setNewName] = useState("");
   const [newId, setNewId] = useState("");
@@ -387,14 +394,16 @@ Content-Type: application/json
                       <td className="px-4 py-3">
                         <span
                           className={`font-medium ${
-                            m.prediction.riskLevel === "Critical Risk"
+                            m.status === "Safety Halted"
+                              ? "text-[#EF4444] font-semibold"
+                              : m.prediction.riskLevel === "Critical Risk"
                               ? "text-[#EF4444]"
                               : m.prediction.riskLevel === "Low Risk"
                               ? "text-[#22C55E]"
                               : "text-[#F59E0B]"
                           }`}
                         >
-                          {m.prediction.riskLevel}
+                          {m.status === "Safety Halted" ? "Safety Halted (0 RPM)" : m.prediction.riskLevel}
                         </span>
                       </td>
                     </tr>
@@ -471,6 +480,109 @@ Content-Type: application/json
                     <div className="text-slate-400 mt-0.5">{mh.outcome}</div>
                   </div>
                 ))}
+              </div>
+            )}
+          </div>
+
+          {/* Local Physical Safety Interlock (Hand / Orna / Jam Auto-Cutoff) */}
+          <div
+            className={`rounded-lg border p-3.5 space-y-3 text-xs ${
+              selectedMachine.safetyInterlock?.tripped
+                ? "border-[#EF4444]/60 bg-[#EF4444]/10"
+                : "border-slate-800 bg-[#0D1422]"
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold text-slate-100">
+                {selectedMachine.safetyInterlock?.tripped ? (
+                  <ShieldAlert className="h-4 w-4 text-[#EF4444] shrink-0" />
+                ) : (
+                  <ShieldCheck className="h-4 w-4 text-[#22C55E] shrink-0" />
+                )}
+                <span>Machine Safety Interlock (Hand / Orna / Jam Guard)</span>
+              </div>
+              <span
+                className={`font-mono text-[11px] font-semibold ${
+                  selectedMachine.safetyInterlock?.tripped ? "text-[#EF4444]" : "text-[#22C55E]"
+                }`}
+              >
+                {selectedMachine.safetyInterlock?.tripped ? "AUTO-OFF LOCKED" : "ARMED"}
+              </span>
+            </div>
+
+            {selectedMachine.safetyInterlock?.tripped ? (
+              <div className="space-y-2.5">
+                <p className="text-slate-200 leading-relaxed">
+                  <strong>Auto-Cutoff Active ({selectedMachine.safetyInterlock.responseMs}ms):</strong>{" "}
+                  {selectedMachine.safetyInterlock.reason} detected via{" "}
+                  <span className="text-slate-300">{selectedMachine.safetyInterlock.sensorType}</span>.
+                  Power cut to 0 RPM &amp; 0 kW. Remote or automatic restart is locked out.
+                </p>
+                <label className="flex items-start gap-2 rounded border border-slate-700 bg-[#070B14] p-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={clearanceChecked}
+                    onChange={(e) => setClearanceChecked(e.target.checked)}
+                    className="mt-0.5 accent-[#22C55E]"
+                  />
+                  <span className="text-slate-200">
+                    I confirm trapped hand / orna / fabric / object is removed and the safety zone is clear.
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  disabled={!clearanceChecked}
+                  onClick={() => manualResetMachineSafety(selectedMachine.id)}
+                  className={`w-full inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2.5 text-xs font-bold transition-colors ${
+                    clearanceChecked
+                      ? "bg-[#22C55E] text-[#070B14] hover:brightness-105"
+                      : "bg-slate-800 text-slate-500 cursor-not-allowed"
+                  }`}
+                >
+                  <Power className="h-4 w-4" />
+                  Manual Safety Switch: Turn {selectedMachine.id} ON
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="text-slate-400 leading-relaxed">
+                  Local optical curtain &amp; torque-jam relay cuts power to only{" "}
+                  <strong className="text-slate-200">{selectedMachine.id}</strong> in &lt;40ms if hand,
+                  orna/loose garment, or foreign object enters the hazard zone. Requires manual switch ON
+                  after extraction.
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerMachineSafetyTrip(selectedMachine.id, "Hand / Light-Curtain Breach")
+                    }
+                    className="rounded-md border border-[#EF4444]/40 bg-[#EF4444]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[#EF4444] hover:bg-[#EF4444]/20"
+                  >
+                    Simulate Hand Breach
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerMachineSafetyTrip(
+                        selectedMachine.id,
+                        "Orna / Loose Garment Entanglement"
+                      )
+                    }
+                    className="rounded-md border border-[#F59E0B]/40 bg-[#F59E0B]/10 px-2.5 py-1.5 text-[11px] font-semibold text-[#F59E0B] hover:bg-[#F59E0B]/20"
+                  >
+                    Simulate Orna / Cloth Trap
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      triggerMachineSafetyTrip(selectedMachine.id, "Foreign Object / Torque Jam")
+                    }
+                    className="rounded-md border border-slate-700 bg-[#111C2D] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-slate-500"
+                  >
+                    Simulate Jam Cutoff
+                  </button>
+                </div>
               </div>
             )}
           </div>
