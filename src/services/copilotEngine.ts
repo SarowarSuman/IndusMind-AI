@@ -269,12 +269,12 @@ Recommended Action: Rebalance priority batches onto highest-efficiency lines and
     const hrs100All = Number((100 / Math.max(1, allLph)).toFixed(1));
     const hrs100Ess = Number((100 / Math.max(1, essLph)).toFixed(1));
 
-    return `Bangladesh Grid & Generator Fuel ("Jalani") Intelligence (${factory.location}):
+    return `Bangladesh Grid & Generator Fuel Intelligence (${factory.location}):
 
 - Load-Shedding Signals Monitored: Utility feeder zone (REB/DESCO/DPDC/BPDB), PGCB national MW deficit, Open-Meteo ambient heat (${weather.liveData?.current.temperatureC ?? 32}°C), storm/rain trips, and peak grid window (17:00–23:00).
 - All Machines ON: ${totalLoadKw.toFixed(1)} kW (~${allLph} L/hr) -> 100 L diesel lasts only ${hrs100All} hrs.
 - Smart Fuel-Saver Mode (Essential Only): ${essentialKw.toFixed(1)} kW (~${essLph} L/hr) -> 100 L diesel stretches to ${hrs100Ess} hrs (+${(hrs100Ess - hrs100All).toFixed(1)} hrs extra runtime)!
-- Turn OFF During Outage to Save Jalani: ${deferrable.map((m) => m.id).join(", ") || "Auxiliary idle conveyors/high-friction loads"}. Keep core Production Floor lines ON so orders do not halt.
+- Turn OFF During Outage to Save Fuel: ${deferrable.map((m) => m.id).join(", ") || "Auxiliary idle conveyors/high-friction loads"}. Keep core Production Floor lines ON so orders do not halt.
 - Open "Energy & Shift Audit" to enter your exact Diesel stock (Liters) and check grid return time.`;
   }
 

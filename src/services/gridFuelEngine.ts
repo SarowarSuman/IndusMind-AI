@@ -132,7 +132,7 @@ export interface MachineFuelAllocationItem {
   powerKw: number;
   wasteKw: number;
   fuelLitersPerHour: number;
-  recommendedAction: "KEEP ON (Essential)" | "TURN OFF (Save Jalani)" | "SAFETY HALTED";
+  recommendedAction: "KEEP ON (Essential)" | "TURN OFF (Save Fuel)" | "SAFETY HALTED";
   reason: string;
   isKeptOn: boolean;
 }
@@ -406,7 +406,7 @@ export function calculateGeneratorFuelPlan(
       ? "SAFETY HALTED"
       : recommendKeepOn
       ? "KEEP ON (Essential)"
-      : "TURN OFF (Save Jalani)";
+      : "TURN OFF (Save Fuel)";
 
     const perMachineFuelShare = Number((activeKw * SPECIFIC_DIESEL_L_PER_KWH).toFixed(2));
 

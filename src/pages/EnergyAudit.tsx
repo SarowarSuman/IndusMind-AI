@@ -62,6 +62,7 @@ export const EnergyAudit: React.FC = () => {
   });
   const [handoverNotes, setHandoverNotes] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<"all" | "energy" | "grid" | "shift">("all");
 
   const storageKey = `indusmind_handover_${activeFacility.id}`;
   const [handoverLog, setHandoverLog] = useState<ShiftHandoverEntry[]>([]);
@@ -180,10 +181,10 @@ export const EnergyAudit: React.FC = () => {
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:hidden">
         <div>
           <h1 className="font-display text-2xl font-bold text-slate-50">
-            Grid Power, Generator Fuel &amp; Shift Safety Audit
+            Energy Cost Optimizer &amp; Shift Safety Audit
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            {activeFacility.name} · {activeIndustry.name} · BD load-shedding forecast, diesel optimization, waste savings (৳ BDT) &amp; LOTO log
+            {activeFacility.name} · {activeIndustry.name} · Electricity bill &amp; power waste savings (৳ BDT), BD grid &amp; generator fuel, and LOTO shift log
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -214,11 +215,43 @@ export const EnergyAudit: React.FC = () => {
         </div>
       </div>
 
-      {/* PART 0: BD LOAD-SHEDDING PREDICTOR & GENERATOR FUEL ("JALANI") PLANNER */}
-      <GridGeneratorPlanner />
+      {/* Section Navigation Tabs */}
+      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-[#0D1422] p-1.5 print:hidden">
+        {[
+          { id: "all", label: "All Audit Modules (3)" },
+          { id: "energy", label: "1. Monthly Electricity Bill & Waste Optimizer" },
+          { id: "grid", label: "2. BD Load-Shedding & Generator Fuel" },
+          { id: "shift", label: "3. Shift Handover & LOTO Audit" },
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setActiveTab(t.id as "all" | "energy" | "grid" | "shift")}
+            className={`rounded-lg px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              activeTab === t.id
+                ? "bg-[#00E5FF] text-[#070B14]"
+                : "text-slate-300 hover:bg-[#111C2D] hover:text-white"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
 
       {/* PART 1: ENERGY & POWER WASTE OPTIMIZER */}
+      {(activeTab === "all" || activeTab === "energy") && (
       <div className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-bold text-slate-50 flex items-center gap-2">
+              <Zap className="h-4 w-4 text-[#00E5FF]" />
+              Energy Cost Optimizer &amp; Electricity Bill Savings (৳ BDT)
+            </h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Tracks live monthly electricity cost, idle/friction waste loss, and actionable off-peak savings across every machine.
+            </p>
+          </div>
+        </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-slate-800 bg-[#111C2D] p-4 space-y-1">
             <div className="text-xs text-slate-400">Live Connected Load</div>
@@ -380,8 +413,13 @@ export const EnergyAudit: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
-      {/* PART 2: SHIFT HANDOVER & DAILY LOTO SAFETY AUDIT LOG */}
+      {/* PART 2: BD LOAD-SHEDDING PREDICTOR & GENERATOR FUEL PLANNER */}
+      {(activeTab === "all" || activeTab === "grid") && <GridGeneratorPlanner />}
+
+      {/* PART 3: SHIFT HANDOVER & DAILY LOTO SAFETY AUDIT LOG */}
+      {(activeTab === "all" || activeTab === "shift") && (
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <form
           onSubmit={handleSaveHandover}
@@ -532,6 +570,7 @@ export const EnergyAudit: React.FC = () => {
           )}
         </div>
       </div>
+      )}
     </div>
   );
 };

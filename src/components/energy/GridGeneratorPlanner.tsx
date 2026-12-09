@@ -34,7 +34,7 @@ export const GridGeneratorPlanner: React.FC = () => {
         <div>
           <h2 className="font-display text-lg font-bold text-slate-50 flex items-center gap-2">
             <Fuel className="h-4 w-4 text-[#00E5FF]" />
-            Bangladesh Grid Load-Shedding Predictor &amp; Generator Fuel (&ldquo;Jalani&rdquo;) Planner
+            Bangladesh Grid Load-Shedding Predictor &amp; Generator Fuel Planner
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             Predicts whether grid power will hold today in your factory zone, estimates restoration time, and rations diesel to essential production machines so work never halts.
@@ -348,7 +348,7 @@ export const GridGeneratorPlanner: React.FC = () => {
 
             <div className="rounded-lg border border-[#22C55E]/40 bg-[#0D1422] p-3.5 space-y-1.5">
               <div className="text-[#22C55E] font-semibold">
-                Smart Jalani-Saver (Essential Machines Only)
+                Smart Fuel-Saver (Essential Machines Only)
               </div>
               <div className="font-mono text-base font-bold text-[#22C55E] tabular-nums">
                 {generatorFuelPlan.essentialLitersPerHour} L/hr · {generatorFuelPlan.essentialLoadKw} kW
