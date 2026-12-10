@@ -3,6 +3,7 @@ import { Building2, Code2, EyeOff, Factory, Lock, Plus, RotateCcw, ShieldCheck, 
 import { useIndustry } from "../context/IndustryContext";
 import { UserRole } from "../types/industrial";
 import { OfflineMemoryPanel } from "../components/settings/OfflineMemoryPanel";
+import { MongoDatabasePanel } from "../components/settings/MongoDatabasePanel";
 
 const ROLES: UserRole[] = [
   "System Admin",
@@ -333,6 +334,9 @@ export const Settings: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* MongoDB Atlas Free M0 Cloud Database */}
+      <MongoDatabasePanel />
 
       {/* Offline Edge Local Memory Store-and-Forward Buffer */}
       <OfflineMemoryPanel />

@@ -100,17 +100,31 @@ export function estimateLocalMemoryBytes(records: BufferedTelemetryRecord[]): nu
 
 export async function flushTelemetryBatchToCloud(
   records: BufferedTelemetryRecord[]
-): Promise<{ ok: boolean; processedCount: number; error?: string }> {
+): Promise<{
+  ok: boolean;
+  processedCount: number;
+  persistedToMongo?: boolean;
+  persistedCount?: number;
+  error?: string;
+}> {
   if (records.length === 0) {
-    return { ok: true, processedCount: 0 };
+    return { ok: true, processedCount: 0, persistedToMongo: false, persistedCount: 0 };
   }
 
   const readings = records.slice(0, 50).map((r) => ({
+    id: r.id,
+    facilityId: r.facilityId,
+    facilityName: r.facilityName,
     machineId: r.machineId,
+    machineName: r.machineName,
+    eventType: r.eventType,
     temperatureC: r.temperatureC,
     vibrationMmS: r.vibrationMmS,
     powerKw: r.powerKw,
     rpm: r.rpm,
+    healthScore: r.healthScore,
+    status: r.status,
+    queuedAt: r.queuedAt,
   }));
 
   try {
@@ -122,10 +136,17 @@ export async function flushTelemetryBatchToCloud(
     if (!res.ok) {
       return { ok: false, processedCount: 0, error: `HTTP ${res.status}` };
     }
-    const json = (await res.json()) as { ok?: boolean; processedCount?: number };
+    const json = (await res.json()) as {
+      ok?: boolean;
+      processedCount?: number;
+      persistedToMongo?: boolean;
+      persistedCount?: number;
+    };
     return {
       ok: Boolean(json.ok ?? true),
       processedCount: Number(json.processedCount ?? readings.length),
+      persistedToMongo: Boolean(json.persistedToMongo),
+      persistedCount: Number(json.persistedCount ?? 0),
     };
   } catch (err) {
     return {

@@ -7,6 +7,9 @@ import mcpHandler from "./api/mcp.ts";
 import mcpWeatherHandler from "./api/mcp-weather.ts";
 import mcpAuditHandler from "./api/mcp-audit.ts";
 import telemetryIngestHandler from "./api/telemetry/ingest.ts";
+import dbStatusHandler from "./api/db/status.ts";
+import dbShiftHandoversHandler from "./api/db/shift-handovers.ts";
+import dbWorkspaceHandler from "./api/db/workspace.ts";
 
 dotenv.config();
 
@@ -444,6 +447,18 @@ app.all("/api/mcp-audit", (req, res) => {
 
 app.all("/api/telemetry/ingest", (req, res) => {
   void telemetryIngestHandler(req as never, res as never);
+});
+
+app.all("/api/db/status", (req, res) => {
+  void dbStatusHandler(req as never, res as never);
+});
+
+app.all("/api/db/shift-handovers", (req, res) => {
+  void dbShiftHandoversHandler(req as never, res as never);
+});
+
+app.all("/api/db/workspace", (req, res) => {
+  void dbWorkspaceHandler(req as never, res as never);
 });
 
 async function startServer() {

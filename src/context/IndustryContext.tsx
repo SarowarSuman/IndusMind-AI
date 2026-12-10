@@ -22,6 +22,12 @@ import {
   predictBangladeshGridOutage,
 } from "../services/gridFuelEngine";
 import {
+  fetchMongoStatus,
+  fetchWorkspaceSnapshot,
+  MongoDbStatus,
+  saveWorkspaceSnapshot,
+} from "../services/mongoSyncService";
+import {
   FactoryEnvironment,
   IndustrialAlert,
   IndustryPreset,
@@ -199,6 +205,11 @@ interface IndustryContextValue {
   clearMachineFuelOverrides: () => void;
   gridForecast: GridLoadSheddingForecast;
   generatorFuelPlan: GeneratorFuelForecast;
+  // MongoDB Atlas Cloud Persistence
+  mongoStatus: MongoDbStatus | null;
+  lastMongoSyncAt: string | null;
+  refreshMongoStatus: () => Promise<MongoDbStatus | null>;
+  syncWorkspaceToMongo: () => Promise<boolean>;
 }
 
 const IndustryContext = createContext<IndustryContextValue | null>(null);
@@ -293,6 +304,9 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [syncLog, setSyncLog] = useState<SyncTransferEvent[]>(readSyncLog);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [mongoStatus, setMongoStatus] = useState<MongoDbStatus | null>(null);
+  const [lastMongoSyncAt, setLastMongoSyncAt] = useState<string | null>(null);
+  const hasHydratedMongoRef = useRef<boolean>(false);
   const [gridFuelInputs, setGridFuelInputs] = useState<GridPredictionInputs>({
     zoneId: "REB_PBS_GAZIPUR",
     pgcbNationalDeficitMw: 1320,
@@ -1109,6 +1123,7 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       let remaining = [...pending];
       let totalTransferred = 0;
 
+      let syncedToMongo = false;
       while (remaining.length > 0 && isOnlineRef.current) {
         const batch = remaining.slice(0, 50);
         const res = await flushTelemetryBatchToCloud(batch);
@@ -1126,6 +1141,7 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           setIsSyncing(false);
           return;
         }
+        if (res.persistedToMongo) syncedToMongo = true;
         totalTransferred += batch.length;
         remaining = remaining.slice(batch.length);
       }
@@ -1135,7 +1151,9 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (totalTransferred > 0) {
         const nowIso = new Date().toISOString();
         setLastSyncedAt(nowIso);
-        const summary = `Transferred ${totalTransferred} buffered packets from Local Memory to Cloud (${mode === "auto_reconnect" ? "Auto-Reconnect" : "Manual Sync"}).`;
+        if (syncedToMongo) setLastMongoSyncAt(nowIso);
+        const targetLabel = syncedToMongo ? "MongoDB Atlas" : "Cloud API";
+        const summary = `Transferred ${totalTransferred} buffered packets from Local Memory to ${targetLabel} (${mode === "auto_reconnect" ? "Auto-Reconnect" : "Manual Sync"}).`;
         setSyncLog(
           appendSyncLog({
             id: `sync-ok-${Date.now()}`,
@@ -1146,7 +1164,7 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             summary,
           })
         );
-        setLastStreamNotice(`LOCAL MEMORY SYNCED · ${totalTransferred} offline packets transferred to Cloud.`);
+        setLastStreamNotice(`LOCAL MEMORY SYNCED · ${totalTransferred} offline packets saved to ${targetLabel}.`);
         recordSecurityEvent(summary, "Local Memory Sync");
       }
       setIsSyncing(false);
@@ -1637,6 +1655,108 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [activeFacility, gridFuelInputs, gridForecast]
   );
 
+  const refreshMongoStatus = useCallback(async () => {
+    const status = await fetchMongoStatus();
+    if (status) {
+      setMongoStatus(status);
+    }
+    return status;
+  }, []);
+
+  const syncWorkspaceToMongo = useCallback(async () => {
+    if (!isOnlineRef.current) return false;
+    const customIndustries = industries.filter((ind) => ind.id.startsWith("custom-"));
+    const res = await saveWorkspaceSnapshot({
+      workspaceKey: "default",
+      activeFacilityId,
+      updatedBy: `${userName} (${userRole})`,
+      facilities,
+      customIndustries,
+      gridFuelInputs,
+      securityAuditLog,
+    });
+    if (res.persistedToMongo && res.updatedAt) {
+      setLastMongoSyncAt(res.updatedAt);
+      return true;
+    }
+    return false;
+  }, [activeFacilityId, facilities, gridFuelInputs, industries, securityAuditLog, userName, userRole]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const initMongo = async () => {
+      const status = await fetchMongoStatus();
+      if (cancelled) return;
+      if (status) setMongoStatus(status);
+
+      if (status?.connected && isOnlineRef.current) {
+        const snap = await fetchWorkspaceSnapshot("default");
+        if (cancelled) return;
+        const ws = snap.workspace;
+        if (ws) {
+          if (Array.isArray(ws.customIndustries) && ws.customIndustries.length > 0) {
+            setIndustries((prev) => {
+              const existingIds = new Set(prev.map((p) => p.id));
+              const extra = (ws.customIndustries as IndustryPreset[]).filter(
+                (c) => c?.id && !existingIds.has(c.id)
+              );
+              return extra.length > 0 ? [...prev, ...extra] : prev;
+            });
+          }
+          if (Array.isArray(ws.facilities) && ws.facilities.length > 0) {
+            setFacilities(ws.facilities as FactoryEnvironment[]);
+          }
+          if (typeof ws.activeFacilityId === "string" && ws.activeFacilityId) {
+            setActiveFacilityId(ws.activeFacilityId);
+          }
+          if (ws.gridFuelInputs && typeof ws.gridFuelInputs === "object") {
+            setGridFuelInputs((prev) => ({
+              ...prev,
+              ...(ws.gridFuelInputs as Partial<GridPredictionInputs>),
+            }));
+          }
+          if (Array.isArray(ws.securityAuditLog) && ws.securityAuditLog.length > 0) {
+            setSecurityAuditLog(
+              ws.securityAuditLog as Array<{
+                id: string;
+                timestamp: string;
+                actor: string;
+                action: string;
+                protection: string;
+              }>
+            );
+          }
+          if (typeof ws.updatedAt === "string") {
+            setLastMongoSyncAt(ws.updatedAt);
+          }
+        }
+      }
+      hasHydratedMongoRef.current = true;
+    };
+    void initMongo();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hasHydratedMongoRef.current || !mongoStatus?.connected || !isOnline) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void syncWorkspaceToMongo();
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [
+    mongoStatus?.connected,
+    isOnline,
+    facilities,
+    activeFacilityId,
+    gridFuelInputs,
+    industries,
+    syncWorkspaceToMongo,
+  ]);
+
   const value: IndustryContextValue = {
     isAuthenticated,
     login,
@@ -1709,6 +1829,10 @@ export const IndustryProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     clearMachineFuelOverrides,
     gridForecast,
     generatorFuelPlan,
+    mongoStatus,
+    lastMongoSyncAt,
+    refreshMongoStatus,
+    syncWorkspaceToMongo,
   };
 
   return <IndustryContext.Provider value={value}>{children}</IndustryContext.Provider>;

@@ -21,6 +21,10 @@ import {
 } from "recharts";
 import { useIndustry } from "../context/IndustryContext";
 import { GridGeneratorPlanner } from "../components/energy/GridGeneratorPlanner";
+import {
+  fetchShiftHandoversFromDb,
+  saveShiftHandoverToDb,
+} from "../services/mongoSyncService";
 
 interface ShiftHandoverEntry {
   id: string;
@@ -68,13 +72,39 @@ export const EnergyAudit: React.FC = () => {
   const [handoverLog, setHandoverLog] = useState<ShiftHandoverEntry[]>([]);
 
   useEffect(() => {
+    let active = true;
+    let localEntries: ShiftHandoverEntry[] = [];
     try {
       const raw = localStorage.getItem(storageKey);
-      setHandoverLog(raw ? (JSON.parse(raw) as ShiftHandoverEntry[]) : []);
+      localEntries = raw ? (JSON.parse(raw) as ShiftHandoverEntry[]) : [];
+      setHandoverLog(localEntries);
     } catch {
       setHandoverLog([]);
     }
-  }, [storageKey]);
+
+    void fetchShiftHandoversFromDb(activeFacility.id).then((res) => {
+      if (!active || !res.connected || res.entries.length === 0) return;
+      const seen = new Set<string>();
+      const merged: ShiftHandoverEntry[] = [];
+      for (const item of [...res.entries, ...localEntries]) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+      const capped = merged.slice(0, 20);
+      setHandoverLog(capped);
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(capped));
+      } catch {
+        // ignore storage quota
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [storageKey, activeFacility.id]);
 
   const energyMetrics = useMemo(() => {
     const daysMonth = 26;
@@ -154,6 +184,7 @@ export const EnergyAudit: React.FC = () => {
     } catch {
       // ignore storage quota
     }
+    void saveShiftHandoverToDb(activeFacility.id, activeFacility.name, entry);
   };
 
   const copyBrief = async (entry: ShiftHandoverEntry) => {
